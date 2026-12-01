@@ -20,6 +20,7 @@ import (
 	"arkade/hub/internal/agentlink"
 	"arkade/hub/internal/auth"
 	"arkade/hub/internal/monitor"
+	registrysvc "arkade/hub/internal/service/registry"
 	"arkade/hub/internal/stackmigrate"
 	"arkade/hub/internal/store"
 	"arkade/hub/internal/user"
@@ -147,6 +148,10 @@ func newTestEnvWithLogger(t *testing.T, log *slog.Logger) *testEnv {
 		t.Fatalf("初始化监控配置失败: %v", err)
 	}
 	monitorEngine := monitor.NewEngine(db, &monitorSource{db: db, registry: reg}, monitorService.Config, monitorService.Notify, log)
+	registryService, err := registrysvc.New(db, []byte("0123456789abcdef0123456789abcdef"))
+	if err != nil {
+		t.Fatalf("构造镜像仓库服务失败: %v", err)
+	}
 
 	// Agent 连接要**包一层 tracker**：WebSocket 是 hijack 的连接，
 	// http.Server.Shutdown **不会**等它结束。不显式 join 的话，
@@ -167,9 +172,10 @@ func newTestEnvWithLogger(t *testing.T, log *slog.Logger) *testEnv {
 		WebDist:      "",
 		HubVersion:   "test",
 		StackMigrate: stackMigrateMgr,
-		// 监控路由必须真的被绑定，见上面 monitorService 的注释。
-		MonitorService: monitorService,
-		MonitorEngine:  monitorEngine,
+		// 监控与镜像仓库路由必须真的被绑定。
+		MonitorService:  monitorService,
+		MonitorEngine:   monitorEngine,
+		RegistryService: registryService,
 		// 与生产一致：handler 需要共享 token 才能"避开同值"生成专属密钥。
 		AgentSharedToken: composeTestAgentToken,
 		Guard:            guard,

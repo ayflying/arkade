@@ -184,7 +184,12 @@ func (c *client) openStream(ctx context.Context, method, path string) (io.ReadCl
 
 // postStream 发起 POST 并流式返回响应体（用于 /images/create 的 NDJSON 进度流）。
 func (c *client) postStream(ctx context.Context, path string) (io.ReadCloser, error) {
-	return c.postStreamJSON(ctx, path, nil)
+	return c.postStreamWithHeaders(ctx, path, nil)
+}
+
+// postStreamWithHeaders 发起带自定义请求头的 POST 并流式返回响应体（如 X-Registry-Auth）。
+func (c *client) postStreamWithHeaders(ctx context.Context, path string, headers map[string]string) (io.ReadCloser, error) {
+	return c.postStreamJSONWithHeaders(ctx, path, nil, headers)
 }
 
 // postStreamJSON 发起带 JSON 请求体的 POST，并把响应体交给调用方流式消费。
@@ -194,6 +199,10 @@ func (c *client) postStream(ctx context.Context, path string) (io.ReadCloser, er
 // 才拿到第一个字节，而且会被 16 MiB 上限截断——表现为"命令一直转圈"然后
 // 突然给出一段残缺输出。调用方必须关闭返回的 ReadCloser。
 func (c *client) postStreamJSON(ctx context.Context, path string, body any) (io.ReadCloser, error) {
+	return c.postStreamJSONWithHeaders(ctx, path, body, nil)
+}
+
+func (c *client) postStreamJSONWithHeaders(ctx context.Context, path string, body any, headers map[string]string) (io.ReadCloser, error) {
 	var reader io.Reader
 	if body != nil {
 		raw, err := json.Marshal(body)
@@ -208,6 +217,11 @@ func (c *client) postStreamJSON(ctx context.Context, path string, body any) (io.
 	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
+	}
+	for k, v := range headers {
+		if v != "" {
+			req.Header.Set(k, v)
+		}
 	}
 	resp, err := c.httpc.Do(req)
 	if err != nil {

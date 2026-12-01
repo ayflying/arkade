@@ -8,6 +8,7 @@ import (
 	"arkade/hub/internal/stackmigrate"
 	"arkade/hub/internal/store"
 	"arkade/hub/internal/user"
+	"arkade/protocol/envelope"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -24,8 +25,9 @@ type Deps struct {
 	Ops             *agentlink.Ops
 	Session         controller.SessionAccessor
 	Log             *slog.Logger
-	Migrate         *stackmigrate.Manager
-	AutoState       func(agent, name string) (status, reason string, recorded bool)
+	Migrate           *stackmigrate.Manager
+	AutoState         func(agent, name string) (status, reason string, recorded bool)
+	ResolveRegistries func(ctx context.Context, agentID, stackName, composeYAML, envContent string) ([]envelope.RegistryAuth, error)
 }
 type Controller struct {
 	d        Deps

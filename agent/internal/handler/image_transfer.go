@@ -25,6 +25,7 @@ import (
 	"strings"
 
 	"arkade/agent/internal/imagetransfer"
+	"arkade/agent/internal/runtime"
 	"arkade/protocol/envelope"
 )
 
@@ -56,7 +57,16 @@ func newImagePullHandler(mgr *imagetransfer.Manager) Handler {
 			return nil, err
 		}
 
-		snap, serr := mgr.Pull(ctx, ref, p.Platform, p.Digest)
+		pullCtx := ctx
+		if p.RegistryAuth != nil {
+			pullCtx = runtime.WithPullAuth(ctx, runtime.PullAuth{
+				ServerAddress: p.RegistryAuth.ServerAddress,
+				Username:      p.RegistryAuth.Username,
+				Password:      p.RegistryAuth.Password,
+			})
+		}
+
+		snap, serr := mgr.Pull(pullCtx, ref, p.Platform, p.Digest)
 		if serr != nil {
 			return nil, transferError(serr)
 		}

@@ -9,11 +9,22 @@ import (
 	"arkade/protocol/envelope"
 )
 
+// ImagePullRegistryResolver 按镜像引用解析前缀改写与一次性仓库认证凭据。
+type ImagePullRegistryResolver func(ctx context.Context, agentID, ref string) (effectiveRef string, auth *envelope.RegistryAuth, err error)
+
 // ImageBackend只搬运有界分块；归档不会以整包JSON进入控制通道。
 // 协议对象到调度对象的转换集中在此，避免HTTP与Agent各维护一套状态映射。
-type ImageBackend struct{ ops *Ops }
+type ImageBackend struct {
+	ops              *Ops
+	registryResolver ImagePullRegistryResolver
+}
 
 func NewImageBackend(ops *Ops) *ImageBackend { return &ImageBackend{ops: ops} }
+
+// SetRegistryResolver 注入镜像仓库统一授权解析器（可选）。
+func (b *ImageBackend) SetRegistryResolver(fn ImagePullRegistryResolver) {
+	b.registryResolver = fn
+}
 func (b *ImageBackend) call(ctx context.Context, agent, method string, payload, out any) error {
 	raw, err := b.ops.reg.Call(ctx, agent, method, payload)
 	if err != nil {
@@ -36,7 +47,19 @@ func (b *ImageBackend) task(ctx context.Context, a, m string, p any) (imagetask.
 	return remoteImageTask(t), err
 }
 func (b *ImageBackend) StartPull(ctx context.Context, a, ref string) (imagetask.RemoteTask, error) {
-	return b.task(ctx, a, envelope.MethodImagePull, envelope.ImagePullPayload{Reference: ref})
+	effectiveRef := ref
+	var auth *envelope.RegistryAuth
+	if b.registryResolver != nil {
+		resolved, resolvedAuth, err := b.registryResolver(ctx, a, ref)
+		if err != nil {
+			return imagetask.RemoteTask{}, err
+		}
+		if resolved != "" {
+			effectiveRef = resolved
+		}
+		auth = resolvedAuth
+	}
+	return b.task(ctx, a, envelope.MethodImagePull, envelope.ImagePullPayload{Reference: effectiveRef, RegistryAuth: auth})
 }
 func (b *ImageBackend) StartSave(ctx context.Context, a, ref string) (imagetask.RemoteTask, error) {
 	return b.task(ctx, a, envelope.MethodImageSave, envelope.ImageSavePayload{Reference: ref})

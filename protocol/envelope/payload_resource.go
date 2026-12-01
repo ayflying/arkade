@@ -163,6 +163,9 @@ type ComposeSpecPayload struct {
 	//
 	// 使用 composehash.Project 的域分隔与长度定界算法，空 EnvContent 同样参与计算。
 	ContentHash string `json:"content_hash"`
+	// RegistryAuths 可选：Hub 匹配到的本次编排涉及仓库的一次性凭据。
+	// Agent 通过临时 0700 DOCKER_CONFIG 目录注入子进程并在命令结束后立即销毁。
+	RegistryAuths []RegistryAuth `json:"registry_auths,omitempty"`
 }
 
 // ComposePreviewPayload 是"能否导入某个外部编排"的预检请求。
@@ -259,6 +262,8 @@ type ComposeOpPayload struct {
 	RemoveVolumes bool `json:"remove_volumes"`
 	// Force 用于 rebuild：是否 --force-recreate。
 	Force bool `json:"force"`
+	// RegistryAuths 可选：Hub 匹配到的本次编排涉及仓库的一次性凭据（用于 pull / rebuild）。
+	RegistryAuths []RegistryAuth `json:"registry_auths,omitempty"`
 }
 
 // ComposeLogsPayload 是编排日志请求。

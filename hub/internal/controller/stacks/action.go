@@ -24,10 +24,19 @@ func (c *Controller) Action(ctx context.Context, r *api.ActionReq) (*api.ActionR
 		return nil, c.storeError(e, "编排不存在")
 	}
 	payload := envelope.ComposeOpPayload{Name: r.Name, Services: p.Services, RemoveVolumes: p.RemoveVolumes, Force: p.Action == "rebuild"}
+	var regAuths []envelope.RegistryAuth
+	if c.d.ResolveRegistries != nil && (p.Action == "up" || p.Action == "pull" || p.Action == "rebuild") {
+		auths, rerr := c.d.ResolveRegistries(ctx, r.AgentID, rec.Name, rec.Content, rec.EnvContent)
+		if rerr != nil {
+			return nil, controller.Failure("internal", "解析镜像仓库授权凭据失败")
+		}
+		regAuths = auths
+	}
+	payload.RegistryAuths = regAuths
 	var res envelope.ComposeOpResult
 	switch p.Action {
 	case "up":
-		result, ce := c.d.Ops.ComposeUp(ctx, r.AgentID, envelope.ComposeSpecPayload{Name: rec.Name, Content: rec.Content, EnvContent: rec.EnvContent, ContentHash: rec.ConfigHash})
+		result, ce := c.d.Ops.ComposeUp(ctx, r.AgentID, envelope.ComposeSpecPayload{Name: rec.Name, Content: rec.Content, EnvContent: rec.EnvContent, ContentHash: rec.ConfigHash, RegistryAuths: regAuths})
 		if ce != nil {
 			return nil, controller.ConnectionError(ce)
 		}

@@ -203,7 +203,16 @@ func (r *Runner) runArgv(ctx context.Context, timeout time.Duration, argv []stri
 	full := append([]string{r.binary()}, argv...)
 	cmd := exec.CommandContext(runCtx, full[0], argv...)
 	cmd.Dir = r.Dir
-	cmd.Env = r.environ()
+	env := r.environ()
+	if auths := registryAuthsFrom(ctx); len(auths) > 0 {
+		cfgDir, cleanup, err := prepareTempDockerConfig(auths)
+		if err != nil {
+			return Result{ExitCode: -1, Output: "准备临时镜像仓库凭据失败"}
+		}
+		defer cleanup()
+		env = withDockerConfigEnv(env, cfgDir)
+	}
+	cmd.Env = env
 
 	// 与 RunStream 一致：超时时要杀整个进程组，否则 compose fork 出的
 	// 子进程会占着管道，让 Wait 一直等下去。
@@ -410,7 +419,16 @@ func (r *Runner) RunStream(ctx context.Context, project string, timeout time.Dur
 	full := append([]string{r.binary()}, argv...)
 	cmd := exec.CommandContext(runCtx, full[0], argv...)
 	cmd.Dir = r.Dir
-	cmd.Env = r.environ()
+	env := r.environ()
+	if auths := registryAuthsFrom(ctx); len(auths) > 0 {
+		cfgDir, cleanup, err := prepareTempDockerConfig(auths)
+		if err != nil {
+			return Result{ExitCode: -1, Output: "准备临时镜像仓库凭据失败"}
+		}
+		defer cleanup()
+		env = withDockerConfigEnv(env, cfgDir)
+	}
+	cmd.Env = env
 	// ============================ 必须杀整个进程组 ============================
 	// exec.CommandContext 默认只 kill 直接子进程。真实场景里 compose 会 fork
 	// 出子进程（拉取、解包），它们继承同一批管道描述符；只杀父进程时，

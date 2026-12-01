@@ -137,6 +137,13 @@ func (c *Controller) StartOperation(ctx context.Context, r *api.StartOperationRe
 			payload.Env = rec.EnvContent
 			payload.ExpectHash = rec.ConfigHash
 		}
+		if c.d.ResolveRegistries != nil && (p.Action == "up" || p.Action == "pull" || p.Action == "rebuild" || p.Action == "deploy") {
+			auths, rerr := c.d.ResolveRegistries(ctx, r.AgentID, r.Name, rec.Content, rec.EnvContent)
+			if rerr != nil {
+				return nil, controller.Failure("internal", "解析镜像仓库授权凭据失败")
+			}
+			payload.RegistryAuths = auths
+		}
 		// 编排会重建多个容器，短暂抑制该服务器容器告警，不抑制服务器失联。
 		//
 		// deploy 也必须在名单里：它在确实有新镜像时会重建容器，

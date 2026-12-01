@@ -35,13 +35,20 @@ func (m *Manager) Pull(ctx context.Context, reference, platform, digest string) 
 	taskCtx, cancel := t.ctx, t.cancel
 	m.mu.Unlock()
 
+	// 提取一次性拉取凭据并随本次后台任务内存透传，不落盘、不写入任务快照。
+	pullAuth, hasPullAuth := runtime.PullAuthFromContext(ctx)
+
 	go func() {
 		defer cancel()
 		// writers 已在 acquireTaskLocked 里置为 1（创建即登记，
 		// 消除"启动前被 release"的窗口），这里只负责归零。
 		defer m.endWrite(t)
+		runBase := taskCtx
+		if hasPullAuth {
+			runBase = runtime.WithPullAuth(taskCtx, pullAuth)
+		}
 		// runPull 里所有字段更新都自己取锁，这里不再持锁。
-		m.runPull(taskCtx, t, reference, platform, digest)
+		m.runPull(runBase, t, reference, platform, digest)
 	}()
 
 	return snap, nil

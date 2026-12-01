@@ -6,6 +6,7 @@ import (
 	externalcontroller "arkade/hub/internal/controller/external"
 	imagescontroller "arkade/hub/internal/controller/imagetasks"
 	monitorcontroller "arkade/hub/internal/controller/monitor"
+	registriescontroller "arkade/hub/internal/controller/registries"
 	resourcescontroller "arkade/hub/internal/controller/resources"
 	stackscontroller "arkade/hub/internal/controller/stacks"
 	"context"
@@ -17,6 +18,9 @@ func bindOperationalRoutes(s *ghttp.Server, d Deps) {
 	session := newSessionAccessor()
 	if d.MonitorService != nil && d.MonitorEngine != nil {
 		bindNativeModule(s, d, monitorcontroller.New(d.MonitorService, d.MonitorEngine, d.DB, controller.Access{DB: d.DB, Session: session, Log: d.Log}))
+	}
+	if d.RegistryService != nil {
+		bindNativeModule(s, d, registriescontroller.New(d.RegistryService, controller.Access{DB: d.DB, Session: session, Log: d.Log}))
 	}
 	bindNativeModule(s, d, agentscontroller.New(agentscontroller.Deps{DB: d.DB, Registry: d.Registry, Guard: d.Guard, SharedToken: d.AgentSharedToken, Session: session, Log: d.Log}))
 	resourcesDeps := resourcescontroller.Deps{DB: d.DB, Ops: d.Ops, Session: session, Log: d.Log}
@@ -48,7 +52,7 @@ func bindOperationalRoutes(s *ghttp.Server, d Deps) {
 	if d.MonitorEngine != nil {
 		suppressMonitor = d.MonitorEngine.Suppress
 	}
-	stacks := stackscontroller.New(stackscontroller.Deps{SuppressMonitor: suppressMonitor, DB: d.DB, Ops: d.Ops, Session: session, Log: d.Log, Migrate: d.StackMigrate, AutoState: func(agent, name string) (string, string, bool) {
+	stacks := stackscontroller.New(stackscontroller.Deps{SuppressMonitor: suppressMonitor, DB: d.DB, Ops: d.Ops, Session: session, Log: d.Log, Migrate: d.StackMigrate, ResolveRegistries: newComposeRegistryResolver(d.RegistryService, d.DB, d.Log), AutoState: func(agent, name string) (string, string, bool) {
 		if d.AutoAdopt == nil {
 			return "pending", "等待后台扫描，兼容项目将自动登记配置；容器仍可直接管理", false
 		}

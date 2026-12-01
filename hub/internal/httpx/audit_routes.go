@@ -230,6 +230,15 @@ var auditRoutes = map[string]auditRoute{
 	// 这两条曾经漏登记，导致改了告警配置在审计里只留下 unknown.PUT/POST。
 	"/api/monitor/config": {Action: audit.ActionMonitorUpdate},
 	"/api/monitor/test":   {Action: audit.ActionMonitorTest},
+
+	// ---- 镜像仓库统一授权 ----
+	// 仓库密码/访问令牌永不进审计，只记录创建/修改/删除事件。
+	"/api/settings/registries": {Action: audit.ActionRegistryCreate},
+	// PUT 由 auditPutOverrides 覆盖，DELETE 由 auditDeleteOverrides 覆盖。
+	"/api/settings/registries/{registryID}": {
+		Action:      audit.ActionRegistryUpdate,
+		TargetParam: "registryID",
+	},
 }
 
 // auditUpdateOverrides 覆盖「同一路径、不同方法对应不同动作」的情况。
@@ -243,6 +252,7 @@ var auditRoutes = map[string]auditRoute{
 // DELETE 是"删除编排"，也是两种完全不同的操作。
 var auditDeleteOverrides = map[string]auditRoute{
 	"/api/settings/oidc-providers/{providerID}": {Action: audit.ActionProviderDelete, TargetParam: "providerID"},
+	"/api/settings/registries/{registryID}":     {Action: audit.ActionRegistryDelete, TargetParam: "registryID"},
 	"/api/agents/{agentID}":                     {Action: audit.ActionAgentDelete},
 	"/api/users/{userID}":                       {Action: audit.ActionUserDelete},
 	"/api/groups/{groupID}":                     {Action: audit.ActionGroupDelete},
@@ -255,10 +265,11 @@ var auditDeleteOverrides = map[string]auditRoute{
 // 重置密码（属于修改用户）。它们与同路径的 PATCH/DELETE 语义不同，
 // 因此单独一张表而不是塞进上面的主表。
 var auditPutOverrides = map[string]auditRoute{
-	"/api/agents/{agentID}/stacks/{name}": {Action: audit.ActionStackUpdate, TargetParam: "name"},
-	"/api/users/{userID}/password":        {Action: audit.ActionUserUpdate, TargetParam: "userID"},
-	"/api/groups/{groupID}/members":       {Action: audit.ActionGroupUpdate, TargetParam: "groupID"},
-	"/api/groups/{groupID}/grants":        {Action: audit.ActionGroupUpdate, TargetParam: "groupID"},
+	"/api/settings/registries/{registryID}": {Action: audit.ActionRegistryUpdate, TargetParam: "registryID"},
+	"/api/agents/{agentID}/stacks/{name}":   {Action: audit.ActionStackUpdate, TargetParam: "name"},
+	"/api/users/{userID}/password":          {Action: audit.ActionUserUpdate, TargetParam: "userID"},
+	"/api/groups/{groupID}/members":         {Action: audit.ActionGroupUpdate, TargetParam: "groupID"},
+	"/api/groups/{groupID}/grants":          {Action: audit.ActionGroupUpdate, TargetParam: "groupID"},
 }
 
 // resolveAuditRoute 根据路由模式与 HTTP 方法查出审计动作。

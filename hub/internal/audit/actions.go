@@ -124,6 +124,13 @@ const (
 	// 与 update 分开：它不改配置，但会**真的向配置里的接收人发消息**。
 	// 用户收到莫名其妙的测试消息时，审计要能指出是谁触发的。
 	ActionMonitorTest = "monitor.test"
+
+	// 镜像仓库统一授权（02 规格第 5 节）
+	// 密码/访问令牌永不进入审计，只记录管理动作与拉取时的凭据使用归档。
+	ActionRegistryCreate = "registry.create"
+	ActionRegistryUpdate = "registry.update"
+	ActionRegistryDelete = "registry.delete"
+	ActionRegistryUse    = "registry.use"
 )
 
 // 结果取值。
@@ -188,6 +195,11 @@ var labels = map[string]string{
 
 	ActionMonitorUpdate: "修改监控配置",
 	ActionMonitorTest:   "发送测试告警",
+
+	ActionRegistryCreate: "创建镜像仓库",
+	ActionRegistryUpdate: "修改镜像仓库",
+	ActionRegistryDelete: "删除镜像仓库",
+	ActionRegistryUse:    "使用镜像仓库凭据",
 }
 
 // ActionLabel 返回动作的中文名。

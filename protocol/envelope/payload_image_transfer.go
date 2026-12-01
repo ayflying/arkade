@@ -108,6 +108,9 @@ type ImagePullPayload struct {
 	// 严格校验的理由相同：静默忽略一个用户以为生效的完整性约束，
 	// 比直接报错危险得多。
 	Digest string `json:"digest,omitempty"`
+	// RegistryAuth 可选：Hub 按镜像地址匹配后下发的一次性仓库认证凭据。
+	// Agent 仅在当次 /images/create 请求头 X-Registry-Auth 中内存透传，不落盘、不记日志。
+	RegistryAuth *RegistryAuth `json:"registry_auth,omitempty"`
 }
 
 // ImageSavePayload 请求导出一个镜像为归档。

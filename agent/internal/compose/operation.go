@@ -69,6 +69,8 @@ type OperationSpec struct {
 	RemoveVolumes bool
 	// IncludeVolumes 仅 backup 使用。
 	IncludeVolumes bool
+	// RegistryAuths 仅当次执行内存透传的一次性镜像仓库凭据；不参与指纹计算，不持久化。
+	RegistryAuths []RegistryAuth
 }
 
 // validActions 是允许的动作集合。

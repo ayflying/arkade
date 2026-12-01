@@ -20,6 +20,7 @@ import (
 	"arkade/hub/internal/imagetask"
 	"arkade/hub/internal/monitor"
 	"arkade/hub/internal/service/auditretention"
+	registrysvc "arkade/hub/internal/service/registry"
 	"arkade/hub/internal/service/stackmigration"
 	"arkade/hub/internal/stackmigrate"
 	"arkade/hub/internal/store"
@@ -89,17 +90,23 @@ func NewApp(ctx context.Context, cfg config.Config, log *slog.Logger, version st
 	agentSrv.SetEnrollmentGuard(guard)
 	ops := agentlink.NewOps(reg)
 
-	imageBackend := agentlink.NewImageBackend(ops)
-	imageTasks := imagetask.New(imageBackend)
-	migrations := stackmigrate.New(stackmigration.New(stackmigration.Deps{
-		DB: db, Ops: ops, Registry: reg, Images: imageBackend,
-	}))
-	// 监控复用独立持久化主密钥，不保存明文通道凭据。
+	// 监控与镜像仓库统一授权共用独立持久化主密钥，不保存明文凭据。
 	monitorKey, err := loadSettingsKey(cfg.Auth.SettingsKeyFile)
 	if err != nil {
 		_ = db.Close()
 		return nil, err
 	}
+	registryService, err := registrysvc.New(db, monitorKey)
+	if err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	imageBackend := agentlink.NewImageBackend(ops)
+	imageBackend.SetRegistryResolver(newImagePullRegistryResolver(registryService, db, log))
+	imageTasks := imagetask.New(imageBackend)
+	migrations := stackmigrate.New(stackmigration.New(stackmigration.Deps{
+		DB: db, Ops: ops, Registry: reg, Images: imageBackend,
+	}))
 	monitorService, err := monitor.NewService(db, monitorKey, nil)
 	if err != nil {
 		_ = db.Close()
@@ -122,6 +129,7 @@ func NewApp(ctx context.Context, cfg config.Config, log *slog.Logger, version st
 		RegisterBackgroundClose: func(close func(context.Context) error) { backgroundClose = append(backgroundClose, close) },
 		MonitorService:          monitorService,
 		MonitorEngine:           monitorEngine,
+		RegistryService:         registryService,
 		AutoAdopt:               autoAdopt,
 		ImageTasks:              imageTasks,
 		StackMigrate:            migrations,

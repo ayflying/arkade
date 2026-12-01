@@ -19,6 +19,7 @@ import (
 	"arkade/hub/internal/agentlink"
 	"arkade/hub/internal/audit"
 	"arkade/hub/internal/monitor"
+	registrysvc "arkade/hub/internal/service/registry"
 	"arkade/hub/internal/stackmigrate"
 )
 
@@ -37,9 +38,10 @@ func newRouteGuardServer(t *testing.T) *ghttp.Server {
 		Registry:       reg,
 		Ops:            agentlink.NewOps(reg),
 		StackMigrate:   stackmigrate.New(newHTTPMigrateBackend()),
-		MonitorService: &monitor.Service{},
-		MonitorEngine:  &monitor.Engine{},
-		Identity:       &identityServices{},
+		MonitorService:  &monitor.Service{},
+		MonitorEngine:   &monitor.Engine{},
+		RegistryService: &registrysvc.Service{},
+		Identity:        &identityServices{},
 		HubVersion:     "test",
 	})
 	// GoFrame 的 Group 路由在 Start() 时才会真正展开进 GetRoutes()；
@@ -242,6 +244,9 @@ func TestAuditRouteMappingsForMonitorAndMigrate(t *testing.T) {
 		{"PUT", "/api/monitor/config", audit.ActionMonitorUpdate, "", false},
 		{"POST", "/api/monitor/test", audit.ActionMonitorTest, "", false},
 		{"POST", "/api/agents/{agentID}/stacks/{name}/migrate", audit.ActionStackMigrate, "name", false},
+		{"POST", "/api/settings/registries", audit.ActionRegistryCreate, "", false},
+		{"PUT", "/api/settings/registries/{registryID}", audit.ActionRegistryUpdate, "registryID", false},
+		{"DELETE", "/api/settings/registries/{registryID}", audit.ActionRegistryDelete, "registryID", false},
 	}
 	for _, tc := range cases {
 		got := resolveAuditRoute(tc.pattern, tc.method, tc.pattern)

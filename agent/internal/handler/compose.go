@@ -50,6 +50,22 @@ func decodeComposeOp(payload []byte) (envelope.ComposeOpPayload, error) {
 	return p, nil
 }
 
+// toComposeRegistryAuths 将协议层一次性仓库凭据转换为 compose 包结构。
+func toComposeRegistryAuths(src []envelope.RegistryAuth) []compose.RegistryAuth {
+	if len(src) == 0 {
+		return nil
+	}
+	out := make([]compose.RegistryAuth, 0, len(src))
+	for _, a := range src {
+		out = append(out, compose.RegistryAuth{
+			ServerAddress: a.ServerAddress,
+			Username:      a.Username,
+			Password:      a.Password,
+		})
+	}
+	return out
+}
+
 // newComposeUpHandler 处理 compose.up。
 //
 // 语义：把内容落盘 + 启动。返回值包含本机算出的哈希，
@@ -68,7 +84,8 @@ func newComposeUpHandler(mgr *compose.Manager) Handler {
 		// 用 ApplyProject 而不是 Apply：这样 env_content 才会一起落盘，
 		// 且哈希校验按"compose.yml + .env 联合"进行。
 		// env_content 为空表示清空 .env，项目哈希始终包含该输入。
-		res, err := mgr.ApplyProject(ctx, compose.ProjectSpec{
+		upCtx := compose.WithRegistryAuths(ctx, toComposeRegistryAuths(p.RegistryAuths))
+		res, err := mgr.ApplyProject(upCtx, compose.ProjectSpec{
 			Name:       name,
 			Content:    p.Content,
 			EnvContent: p.EnvContent,
@@ -152,7 +169,8 @@ func newComposePullHandler(mgr *compose.Manager) Handler {
 		if nerr != nil {
 			return nil, nerr
 		}
-		res, err := mgr.Pull(ctx, name)
+		pullCtx := compose.WithRegistryAuths(ctx, toComposeRegistryAuths(p.RegistryAuths))
+		res, err := mgr.Pull(pullCtx, name)
 		if err != nil {
 			return nil, badRequestf("%v", err)
 		}
@@ -171,7 +189,8 @@ func newComposeRebuildHandler(mgr *compose.Manager) Handler {
 		if nerr != nil {
 			return nil, nerr
 		}
-		res, err := mgr.Rebuild(ctx, name)
+		rebuildCtx := compose.WithRegistryAuths(ctx, toComposeRegistryAuths(p.RegistryAuths))
+		res, err := mgr.Rebuild(rebuildCtx, name)
 		if err != nil {
 			return nil, badRequestf("%v", err)
 		}

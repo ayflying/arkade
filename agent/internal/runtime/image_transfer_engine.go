@@ -100,7 +100,16 @@ func (e *engine) PullImage(ctx context.Context, reference, platform, digest stri
 	}
 	path := pathImageCreate + "?" + q.Encode()
 
-	body, err := e.client.postStream(ctx, path)
+	var headers map[string]string
+	if auth, ok := PullAuthFromContext(ctx); ok {
+		encoded, err := encodeRegistryAuthHeader(auth)
+		if err != nil {
+			return PullResult{}, errors.New("编码镜像仓库认证凭据失败")
+		}
+		headers = map[string]string{"X-Registry-Auth": encoded}
+	}
+
+	body, err := e.client.postStreamWithHeaders(ctx, path, headers)
 	if err != nil {
 		return PullResult{}, e.translate(err)
 	}

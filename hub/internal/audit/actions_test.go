@@ -30,6 +30,7 @@ func TestAllActionsHaveLabels(t *testing.T) {
 		ActionUserCreate, ActionUserUpdate, ActionUserDelete, ActionUserLogin, ActionUserLogout,
 		ActionGroupCreate, ActionGroupUpdate, ActionGroupDelete,
 		ActionMonitorUpdate, ActionMonitorTest,
+		ActionRegistryCreate, ActionRegistryUpdate, ActionRegistryDelete, ActionRegistryUse,
 		ActionAPIKeyCreate, ActionAPIKeyRevoke,
 	}
 	for _, a := range all {

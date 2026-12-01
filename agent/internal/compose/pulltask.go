@@ -274,6 +274,11 @@ func (p *PullManager) StartOperation(spec OperationSpec, name, requestID string)
 
 	// 任务 ctx 挂在 Agent 生命周期上，与请求无关。
 	ctx, cancel := context.WithCancel(p.rootCtx)
+	if len(spec.RegistryAuths) > 0 {
+		// 仅放进任务运行时上下文，立即从 spec 中清空以免随任务元数据滞留内存。
+		ctx = WithRegistryAuths(ctx, spec.RegistryAuths)
+		spec.RegistryAuths = nil
+	}
 	task := &PullTask{
 		id:          newPullTaskID(),
 		name:        n,
