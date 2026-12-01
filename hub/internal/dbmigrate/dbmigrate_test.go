@@ -63,7 +63,7 @@ func TestRunFreshAndIdempotent(t *testing.T) {
 	if err = db.QueryRow("SELECT count(*) FROM groups WHERE id='g'").Scan(&count); err != nil || count != 1 {
 		t.Fatalf("business data changed: %d %v", count, err)
 	}
-	if err = db.QueryRow("SELECT count(*) FROM pg_tables WHERE schemaname='public'").Scan(&count); err != nil || count != 22 {
+	if err = db.QueryRow("SELECT count(*) FROM pg_tables WHERE schemaname='public'").Scan(&count); err != nil || count != 23 {
 		t.Fatalf("table coverage %d %v", count, err)
 	}
 	execute(t, db, `INSERT INTO users(id,username,display_name,password_hash,role,created_at,updated_at) VALUES('u','u','u','h','user',123,123); INSERT INTO sessions(token_hash,user_id,created_at,expires_at) VALUES('s','u',123,456); DELETE FROM users WHERE id='u'`)
