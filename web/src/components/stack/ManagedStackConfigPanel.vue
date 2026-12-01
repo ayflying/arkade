@@ -1,14 +1,22 @@
 <script setup lang="ts">
-import { onMounted } from 'vue'
+import { onMounted, ref } from 'vue'
 import { NAlert, NButton, NSpin } from 'naive-ui'
 import CodeEditor from '@/components/common/CodeEditor.vue'
 import StackEnvEditor from './StackEnvEditor.vue'
 import StackOperationModal from './StackOperationModal.vue'
+import StackDriftDiffModal from './StackDriftDiffModal.vue'
+import StackRevisionsDrawer from './StackRevisionsDrawer.vue'
 import { useManagedStackConfig } from '@/composables/useManagedStackConfig'
 import { decideDeployRequest } from '@/utils/stackDeployRequest'
 const props = defineProps<{ agentId: string; stackName: string; online?: boolean }>()
 const emit = defineEmits<{ changed: [] }>()
 const config = useManagedStackConfig(props.agentId, props.stackName, () => emit('changed'))
+const driftShow = ref(false)
+const revisionsShow = ref(false)
+function reloadAfterChange(): void {
+  void config.load()
+  emit('changed')
+}
 onMounted(() => { void config.load() })
 
 /**
@@ -83,17 +91,23 @@ function openDeployModal(): void {
       {{ config.error.value }} <n-button size="tiny" @click="config.load">重新加载</n-button>
     </n-alert>
     <template v-else-if="config.loaded.value">
-      <div class="config-panel__meta">
-        {{
-          config.deployInFlight.value
-            ? '正在保存并部署…'
-            : config.dirty.value
-              ? '有未保存的修改'
-              : config.savedPendingDeploy.value
-                ? '配置已保存到 Hub · 待确认部署'
-                : '内容与 Hub 一致'
-        }}
-        <template v-if="!config.savedPendingDeploy.value"> · 版本 v{{ config.version.value }}</template>
+      <div class="config-panel__topbar">
+        <div class="config-panel__meta">
+          {{
+            config.deployInFlight.value
+              ? '正在保存并部署…'
+              : config.dirty.value
+                ? '有未保存的修改'
+                : config.savedPendingDeploy.value
+                  ? '配置已保存到 Hub · 待确认部署'
+                  : '内容与 Hub 一致'
+          }}
+          <template v-if="!config.savedPendingDeploy.value"> · 版本 v{{ config.version.value }}</template>
+        </div>
+        <div class="config-panel__tools">
+          <n-button size="tiny" :disabled="online === false" @click="driftShow = true">与线上对比</n-button>
+          <n-button size="tiny" @click="revisionsShow = true">历史版本</n-button>
+        </div>
       </div>
       <n-alert v-if="config.saveError.value" type="error">{{ config.saveError.value }}</n-alert>
       <n-alert v-if="config.syncWarning.value" type="warning">{{ config.syncWarning.value }}</n-alert>
@@ -151,11 +165,29 @@ function openDeployModal(): void {
       @busy="config.setDeployBusy"
       @update:show="handleDeployShow"
     />
+
+    <stack-drift-diff-modal
+      v-model:show="driftShow"
+      :agent-id="agentId"
+      :stack-name="stackName"
+      :online="online !== false"
+      @resolved="reloadAfterChange"
+    />
+
+    <stack-revisions-drawer
+      v-model:show="revisionsShow"
+      :agent-id="agentId"
+      :stack-name="stackName"
+      :online="online !== false"
+      @rolled-back="reloadAfterChange"
+    />
   </section>
 </template>
 
 <style scoped>
 .config-panel { display: flex; flex-direction: column; gap: 12px; }
+.config-panel__topbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.config-panel__tools { display: flex; gap: 8px; flex-wrap: wrap; }
 .config-panel__actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .config-panel__meta { color: var(--arkade-text-tertiary); font-size: 12px; }
 .config-panel :deep(textarea) { font-family: var(--arkade-mono-font); line-height: 1.6; tab-size: 2; }

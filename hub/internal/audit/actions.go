@@ -66,6 +66,8 @@ const (
 	ActionStackMigrate       = "stack.migrate"
 	ActionStackBackupRestore = "stack.backup_restore"
 	ActionStackBackupDelete  = "stack.backup_delete"
+	ActionStackDriftResolve  = "stack.drift_resolve"
+	ActionStackRollback      = "stack.rollback"
 
 	// 资源
 	ActionImagePull     = "image.pull"
@@ -167,6 +169,8 @@ var labels = map[string]string{
 	ActionStackMigrate:       "迁移容器编排",
 	ActionStackBackupRestore: "恢复编排备份",
 	ActionStackBackupDelete:  "删除编排备份",
+	ActionStackDriftResolve:  "解决编排配置漂移",
+	ActionStackRollback:      "回滚编排配置版本",
 
 	ActionImagePull:     "提交镜像拉取",
 	ActionImageExport:   "提交镜像导出",

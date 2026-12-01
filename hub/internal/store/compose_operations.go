@@ -246,6 +246,21 @@ func (d *DB) PrepareComposeOperation(ctx context.Context, req ComposeOperationRe
 	})
 	if err != nil {
 		stack = ComposeStack{}
+	} else if !duplicate && (req.Create || req.SaveContent != nil || req.SaveEnv != nil) {
+		src := "deploy"
+		if req.Create {
+			src = "create"
+		}
+		_ = d.RecordComposeRevision(ctx, ComposeStackRevision{
+			AgentID:    stack.AgentID,
+			StackName:  stack.Name,
+			Version:    stack.Version,
+			Content:    stack.Content,
+			EnvContent: stack.EnvContent,
+			ConfigHash: stack.ConfigHash,
+			Source:     src,
+			CreatedAt:  stack.UpdatedAt,
+		}, DefaultMaxStackRevisions)
 	}
 	return
 }

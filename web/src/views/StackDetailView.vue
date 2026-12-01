@@ -6,6 +6,7 @@ import PageHeader from '@/components/common/PageHeader.vue'
 import StackContainersTable from '@/components/stack/StackContainersTable.vue'
 import StackContainerLogs from '@/components/stack/StackContainerLogs.vue'
 import StackBackupsPanel from '@/components/stack/StackBackupsPanel.vue'
+import StackDriftDiffModal from '@/components/stack/StackDriftDiffModal.vue'
 import ManagedStackConfigPanel from '@/components/stack/ManagedStackConfigPanel.vue'
 import ExternalStackConfigSection from '@/components/stack/ExternalStackConfigSection.vue'
 import ManagedStackActions from '@/components/stack/ManagedStackActions.vue'
@@ -23,6 +24,7 @@ const target = () => [agentId.value ?? '', stackName.value] as const
 const detail = useStackDetail(target)
 const stack = detail.stack
 const activeTab = ref('containers')
+const driftModalOpen = ref(false)
 const projectKey = computed(() => JSON.stringify(target()))
 const state = computed<StackState>(() => {
   const value = stack.value?.status
@@ -59,7 +61,12 @@ function back() { void router.push({ name: 'agent-stacks', params: { id: agentId
           <span class="stack-detail__counts">{{ counts?.running ?? '—' }} / {{ counts?.total ?? '—' }} 个容器运行中</span>
         </div>
         <n-alert v-if="!isOnline" type="warning" :bordered="false">服务器离线，无法获取实时容器与日志，执行操作暂不可用。</n-alert>
-        <n-alert v-if="managed?.drift" type="warning" :bordered="false" title="配置漂移">服务器上的 compose.yml 与 Hub 记录不一致。保存并部署会覆盖服务器配置，请先确认线上改动。</n-alert>
+        <n-alert v-if="managed?.drift" type="warning" :bordered="false" title="配置漂移">
+          <div class="stack-detail__adopt">
+            <span>服务器上的 compose.yml 与 Hub 记录不一致。保存并部署会覆盖服务器配置，请先确认线上改动。</span>
+            <n-button size="tiny" :disabled="!isOnline" @click="driftModalOpen = true">查看漂移对比</n-button>
+          </div>
+        </n-alert>
         <n-alert v-if="managed && managed.synced_at === 0" type="warning" :bordered="false" title="尚未同步到服务器">{{ managed.sync_hint || '配置已记录在 Hub，但尚未成功下发。请检查同步状态，在此期间不要启动或重建。' }}</n-alert>
         <n-alert v-if="!stack.managed" type="info" :bordered="false">外部项目的配置编辑只保存 Hub 草稿，不修改服务器文件、不启动或重启容器。登记与复制需要管理权限。</n-alert>
         <n-alert v-if="!stack.managed && stack.auto_adopt_reason" type="warning" :bordered="false">
@@ -88,6 +95,14 @@ function back() { void router.push({ name: 'agent-stacks', params: { id: agentId
           </n-tab-pane>
         </n-tabs>
       </section>
+      <stack-drift-diff-modal
+        v-if="managed"
+        v-model:show="driftModalOpen"
+        :agent-id="agentId ?? ''"
+        :stack-name="stackName"
+        :online="isOnline"
+        @resolved="detail.load"
+      />
     </template>
   </div>
 </template>

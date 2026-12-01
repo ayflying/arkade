@@ -128,6 +128,15 @@ func (o *Ops) ComposePS(ctx context.Context, agentID string, req envelope.Compos
 	return out, nil
 }
 
+// ComposeConfigRead 读取目标 Agent 工作区当前落盘的 compose.yml 与 .env。
+func (o *Ops) ComposeConfigRead(ctx context.Context, agentID string, req envelope.ComposeConfigReadPayload) (envelope.ComposeConfigReadResult, *ConnError) {
+	var out envelope.ComposeConfigReadResult
+	if cerr := o.callInto(ctx, agentID, envelope.MethodComposeConfigRead, req, &out); cerr != nil {
+		return out, cerr
+	}
+	return out, nil
+}
+
 // ListImages 列出镜像。
 func (o *Ops) ListImages(ctx context.Context, agentID string) (envelope.ImageListResult, *ConnError) {
 	var out envelope.ImageListResult

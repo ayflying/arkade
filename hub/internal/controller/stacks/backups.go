@@ -209,6 +209,18 @@ func (c *Controller) RestoreBackup(ctx context.Context, r *api.BackupRestoreReq)
 				version = updated.Version
 				hubSynced = true
 				_ = c.d.DB.MarkComposeStackSynced(ctx, r.AgentID, r.Name)
+				_ = c.d.DB.RecordComposeRevision(ctx, store.ComposeStackRevision{
+					AgentID:    r.AgentID,
+					StackName:  r.Name,
+					Version:    updated.Version,
+					Content:    updated.Content,
+					EnvContent: updated.EnvContent,
+					ConfigHash: updated.ConfigHash,
+					Source:     "backup_restore",
+					OperatorID: c.currentOperatorID(ctx),
+					Note:       "从历史备份 " + r.BackupID + " 恢复",
+					CreatedAt:  updated.UpdatedAt,
+				}, store.DefaultMaxStackRevisions)
 			}
 		} else if gerr != store.ErrNotFound {
 			c.d.Log.Warn("恢复备份后读取 Hub 编排记录失败", "agent", r.AgentID, "stack", r.Name, "err", gerr)

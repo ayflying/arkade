@@ -110,6 +110,7 @@ const (
 	MethodComposeBackupDelete  = "compose.backup.delete"  // 删除指定历史备份
 	MethodComposeBackupRestore = "compose.backup.restore" // 从历史备份恢复编排配置与可选数据卷
 	MethodComposeBackupArchive = "compose.backup.archive" // 分片读取历史备份的 tar.gz 归档供 Hub 流式下载
+	MethodComposeConfigRead    = "compose.config.read"    // 读取 Agent 工作区当前落盘的 compose.yml 与 .env（漂移对比用）
 	MethodComposeLogs          = "compose.logs"           // 查看某个服务的日志
 	MethodComposePS            = "compose.ps"             // 查看该编排下的容器状态
 
@@ -236,6 +237,7 @@ const (
 	LocalMethodComposeBackupDelete  = MethodComposeBackupDelete
 	LocalMethodComposeBackupRestore = MethodComposeBackupRestore
 	LocalMethodComposeBackupArchive = MethodComposeBackupArchive
+	LocalMethodComposeConfigRead    = MethodComposeConfigRead
 	LocalMethodComposeLogs          = MethodComposeLogs
 	LocalMethodComposePS            = MethodComposePS
 

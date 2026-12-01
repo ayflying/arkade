@@ -59,7 +59,20 @@ func (d *DB) CreateComposeStack(ctx context.Context, s ComposeStack) error {
 		s.ID, s.AgentID, s.Name, s.Content, s.EnvContent, s.ConfigHash, s.Version,
 		timeToUnix(s.CreatedAt), timeToUnix(s.UpdatedAt), timeToUnix(s.SyncedAt),
 	)
-	return normalizeExecError(err, "创建编排")
+	if err := normalizeExecError(err, "创建编排"); err != nil {
+		return err
+	}
+	_ = d.RecordComposeRevision(ctx, ComposeStackRevision{
+		AgentID:    s.AgentID,
+		StackName:  s.Name,
+		Version:    s.Version,
+		Content:    s.Content,
+		EnvContent: s.EnvContent,
+		ConfigHash: s.ConfigHash,
+		Source:     "create",
+		CreatedAt:  s.CreatedAt,
+	}, DefaultMaxStackRevisions)
+	return nil
 }
 
 // composeStackFields 返回查询列名。
@@ -154,6 +167,16 @@ func (d *DB) UpdateComposeProject(ctx context.Context, agentID, name, content, e
 	if err != nil {
 		return ComposeStack{}, false, gerror.Wrap(err, "更新编排项目失败")
 	}
+	_ = d.RecordComposeRevision(ctx, ComposeStackRevision{
+		AgentID:    updated.AgentID,
+		StackName:  updated.Name,
+		Version:    updated.Version,
+		Content:    updated.Content,
+		EnvContent: updated.EnvContent,
+		ConfigHash: updated.ConfigHash,
+		Source:     "update",
+		CreatedAt:  updated.UpdatedAt,
+	}, DefaultMaxStackRevisions)
 	return updated, true, nil
 }
 
@@ -167,7 +190,11 @@ func (d *DB) DeleteComposeStack(ctx context.Context, agentID, name string) error
 	if err != nil {
 		return gerror.Wrap(err, "删除编排失败")
 	}
-	return requireAffected(res, "删除编排")
+	if err := requireAffected(res, "删除编排"); err != nil {
+		return err
+	}
+	_ = d.PurgeComposeRevisions(ctx, agentID, name)
+	return nil
 }
 
 // CountComposeStacks 统计某台 Agent 上的编排数量（Agent 删除前的提示用）。
