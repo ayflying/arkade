@@ -12,6 +12,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"runtime"
 	"sync"
 
 	"arkade/protocol/envelope"
@@ -101,6 +102,19 @@ func (r *Registry) IsOnline(agentID string) bool {
 	_, ok := r.conns[agentID]
 	_, local := r.locals[agentID]
 	return ok || local
+}
+
+// Platform 返回在线 Agent 的操作系统与 CPU 架构（如 linux / amd64）；离线或未知返回空串。
+func (r *Registry) Platform(agentID string) (osName, arch string) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if _, local := r.locals[agentID]; local {
+		return runtime.GOOS, runtime.GOARCH
+	}
+	if c, ok := r.conns[agentID]; ok {
+		return c.osName, c.arch
+	}
+	return "", ""
 }
 
 // Status 返回展示用的实时状态。

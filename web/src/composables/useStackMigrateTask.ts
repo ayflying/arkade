@@ -31,6 +31,7 @@ export interface UseStackMigrateTaskOptions {
 export interface MigrateTaskParams {
   targetAgentId: () => string
   includeVolumes: () => boolean
+  stopSourceBeforeVolumes?: () => boolean
   startAfter: () => boolean
 }
 
@@ -67,6 +68,7 @@ export function useStackMigrateTask(
         submitted ??= Object.freeze({
           target_agent_id: params.targetAgentId(),
           include_volumes: params.includeVolumes(),
+          ...(params.stopSourceBeforeVolumes?.() ? { stop_source_before_volumes: true } : {}),
           start_after: params.startAfter(),
           confirmation: true
         })

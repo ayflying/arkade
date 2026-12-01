@@ -25,9 +25,13 @@ import { NAlert, NButton, NCheckbox, NModal, NSelect, NSpin, NTag } from 'naive-
 import type { SelectOption } from 'naive-ui'
 import { useStackMigrateTask } from '@/composables/useStackMigrateTask'
 import type { StackMigrateTarget } from '@/types/stackMigrate'
+import type { StackMigratePreflightReport } from '@/types/stackOperationTask'
 import { STACK_MIGRATE_NOTES } from '@/types/stackOperationTask'
+import { cleanupStackMigrateResidual, preflightStackMigrate } from '@/api/stackOperationTasks'
 import { useAgentsStore } from '@/stores/agents'
 import { confirmAction } from '@/utils/confirm'
+import { formatBytes } from '@/utils/formatSize'
+import { toastError, toastSuccess, toastWarning } from '@/utils/feedback'
 
 const props = withDefaults(
   defineProps<{
@@ -61,16 +65,85 @@ const targetAgentId = ref('')
  * 让用户显式选择，比替他决定安全。
  */
 const includeVolumes = ref(false)
+const stopSourceBeforeVolumes = ref(false)
 const startAfter = ref(false)
+
+const preflightLoading = ref(false)
+const preflightError = ref('')
+const preflight = ref<StackMigratePreflightReport | null>(null)
+const cleaningResidual = ref(false)
+const residualCleanedLocal = ref(false)
 
 const runner = useStackMigrateTask(
   { agentId: props.agentId, stackName: props.stackName },
   {
     targetAgentId: () => targetAgentId.value,
     includeVolumes: () => includeVolumes.value,
+    stopSourceBeforeVolumes: () => includeVolumes.value && stopSourceBeforeVolumes.value,
     startAfter: () => startAfter.value
   }
 )
+
+watch([targetAgentId, includeVolumes, startAfter], () => {
+  preflight.value = null
+  preflightError.value = ''
+})
+watch(includeVolumes, (v) => {
+  if (!v) stopSourceBeforeVolumes.value = false
+})
+
+async function runPreflight(): Promise<void> {
+  if (!canStart.value) return
+  preflightLoading.value = true
+  preflightError.value = ''
+  try {
+    preflight.value = await preflightStackMigrate(props.agentId, props.stackName, {
+      target_agent_id: targetAgentId.value,
+      include_volumes: includeVolumes.value,
+      start_after: startAfter.value
+    })
+  } catch (err) {
+    preflight.value = null
+    preflightError.value = err instanceof Error ? err.message : '迁移预检失败'
+  } finally {
+    preflightLoading.value = false
+  }
+}
+
+const canCleanupResidual = computed(() => {
+  const t = task.value
+  if (t === null || t.status !== 'failed') return false
+  if (residualCleanedLocal.value || t.residual?.cleaned_up) return false
+  return t.residual?.compose_written === true || (t.residual?.restored_volume_names?.length ?? 0) > 0
+})
+
+async function handleCleanupResidual(): Promise<void> {
+  const t = task.value
+  if (t === null) return
+  const ok = await confirmAction({
+    title: '清理目标端失败残留',
+    content: '将仅清理本次失败迁移在目标服务器上写入的编排与已恢复数据卷，绝不触碰源服务器或目标端其它项目。确认清理吗？',
+    positiveText: '确认清理',
+    negativeText: '取消',
+    danger: true
+  })
+  if (!ok) return
+  cleaningResidual.value = true
+  try {
+    const res = await cleanupStackMigrateResidual(props.agentId, props.stackName, t.task_id)
+    residualCleanedLocal.value = true
+    if (res.warnings && res.warnings.length > 0) {
+      toastWarning(`残留清理已执行：${res.warnings.join('；')}`)
+    } else {
+      toastSuccess(`已清理目标端残留（移除编排：${res.compose_removed ? '是' : '否'}，移除卷：${res.volumes_removed.length} 个）`)
+    }
+    emit('finished')
+  } catch (err) {
+    toastError(err instanceof Error ? err.message : '清理失败残留出错')
+  } finally {
+    cleaningResidual.value = false
+  }
+}
 
 const {
   task,
@@ -352,6 +425,14 @@ function close(): void {
       <p v-if="includeVolumes" class="migrate-modal__hint">
         将把数据卷内容一并复制到目标服务器。数据量大时迁移会明显变慢。
       </p>
+      <div v-if="includeVolumes" class="migrate-modal__suboption">
+        <n-checkbox v-model:checked="stopSourceBeforeVolumes" :disabled="locked">
+          迁移数据卷前先停止源端容器（推荐用于数据库，保障数据一致性）
+        </n-checkbox>
+        <p v-if="stopSourceBeforeVolumes" class="migrate-modal__hint migrate-modal__hint-warn">
+          <strong>注意：源服务器上的容器会在导出数据卷前停止，且迁移完成后不会自动重启源端。</strong>
+        </p>
+      </div>
       <p v-else class="migrate-modal__hint migrate-modal__hint-warn">
         <strong>目标服务器上的数据卷是空的。</strong>
         默认只迁移编排配置和用到的镜像，容器起来后看不到原来的数据。
@@ -367,6 +448,31 @@ function close(): void {
       <p v-else class="migrate-modal__hint">
         不勾选时会复制配置、镜像及所选数据卷，但不启动目标容器，需要你手动启动。
       </p>
+    </div>
+
+    <!-- 预检报告卡片（仅只读检查，不修改目标端） -->
+    <div v-if="preflightError || preflight" class="migrate-modal__preflight">
+      <n-alert v-if="preflightError" type="error" :bordered="false">{{ preflightError }}</n-alert>
+      <template v-else-if="preflight">
+        <n-alert :type="preflight.ready ? (preflight.warnings.length > 0 ? 'warning' : 'success') : 'error'" :bordered="false">
+          <div>
+            <strong>{{ preflight.ready ? '预检通过' : '预检发现阻断项，无法直接迁移' }}</strong>
+            <span v-if="preflight.source_arch || preflight.target_arch">
+              · 架构：{{ preflight.source_arch || '未知' }} → {{ preflight.target_arch || '未知' }}
+            </span>
+            <span v-if="preflight.target_disk_known">
+              · 目标剩余磁盘：{{ formatBytes(preflight.target_free_bytes) }}
+            </span>
+            <span> · 镜像 {{ preflight.image_count }} 个 · 命名卷 {{ preflight.volumes.length }} 个</span>
+          </div>
+          <ul v-if="preflight.blockers.length > 0" class="migrate-modal__note-list">
+            <li v-for="(b, idx) in preflight.blockers" :key="`blk-${idx}`">【阻断】{{ b.message }}</li>
+          </ul>
+          <ul v-if="preflight.warnings.length > 0" class="migrate-modal__note-list">
+            <li v-for="(w, idx) in preflight.warnings" :key="`wrn-${idx}`">【提醒】{{ w.message }}</li>
+          </ul>
+        </n-alert>
+      </template>
     </div>
 
     <!-- 必须讲清的四件事 -->
@@ -429,6 +535,15 @@ function close(): void {
       目标端可能有未确认的改动，先检查再重试。已完成的复制不会因任务失败自动回滚。
     </n-alert>
 
+    <n-alert v-if="canCleanupResidual" type="warning" :bordered="false" class="migrate-modal__alert">
+      <div class="migrate-modal__cleanup">
+        <span>检测到目标端留有本次失败迁移的编排或数据卷残留，可按需一键清理（不影响源端与目标端其它业务）。</span>
+        <n-button size="tiny" type="error" secondary :loading="cleaningResidual" @click="handleCleanupResidual">
+          一键清理失败残留
+        </n-button>
+      </div>
+    </n-alert>
+
     <div v-if="dropped" class="migrate-modal__truncated">
       <span v-if="droppedReasons.includes('trimmed')">
         输出过长，较早的内容已省略（仅保留最近 256 KB / 2000 条）。
@@ -451,9 +566,19 @@ function close(): void {
     <div class="migrate-modal__footer">
       <n-button
         v-if="canStart"
+        size="small"
+        :loading="preflightLoading"
+        :disabled="starting"
+        @click="runPreflight"
+      >
+        迁移预检
+      </n-button>
+      <n-button
+        v-if="canStart"
         type="primary"
         size="small"
         :loading="starting"
+        :disabled="preflight !== null && !preflight.ready"
         @click="handleStart"
       >
         开始迁移
@@ -494,6 +619,22 @@ function close(): void {
 <style scoped>
 .migrate-modal__alert {
   margin-bottom: 12px;
+}
+
+.migrate-modal__suboption {
+  margin: 8px 0 6px 20px;
+}
+
+.migrate-modal__preflight {
+  margin-bottom: 12px;
+}
+
+.migrate-modal__cleanup {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
 }
 
 .migrate-modal__row {

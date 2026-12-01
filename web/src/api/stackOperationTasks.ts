@@ -6,6 +6,8 @@
 import { httpGet, httpPost } from './request'
 import { ApiError } from '@/types/api'
 import type {
+  StackMigrateCleanupResponse,
+  StackMigratePreflightReport,
   StackMigrateRequest,
   StackOperationAction,
   StackOperationTask,
@@ -117,10 +119,33 @@ export async function migrateStack(
     // 硬性确认位：后端要求 true 才执行
     confirmation: request.confirmation
   }
+  if (request.stop_source_before_volumes === true) {
+    body.stop_source_before_volumes = true
+  }
   const res = await httpPost<StackOperationTaskResponse>(path, body)
   const task = normalizeOperationTask((res as { task?: unknown } | null)?.task)
   if (task === null) throw new ApiError(500, 'invalid_response', '服务器返回了无法识别的任务信息')
   return task
+}
+
+/** 执行只读跨服务器迁移预检（架构/磁盘/端口/卷冲突检查） */
+export async function preflightStackMigrate(
+  agentId: string,
+  name: string,
+  payload: { target_agent_id: string; include_volumes: boolean; start_after: boolean }
+): Promise<StackMigratePreflightReport> {
+  const path = `/agents/${encodeURIComponent(agentId)}/stacks/${encodeURIComponent(name)}/migrate-preflight`
+  return httpPost<StackMigratePreflightReport>(path, payload)
+}
+
+/** 一键清理失败迁移任务在目标端留下的归属编排与数据卷残留 */
+export async function cleanupStackMigrateResidual(
+  agentId: string,
+  name: string,
+  taskId: string
+): Promise<StackMigrateCleanupResponse> {
+  const path = `/agents/${encodeURIComponent(agentId)}/stacks/${encodeURIComponent(name)}/migrate-tasks/${encodeURIComponent(taskId)}/cleanup`
+  return httpPost<StackMigrateCleanupResponse>(path, {})
 }
 
 /**

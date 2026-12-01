@@ -77,6 +77,19 @@ func (m *Manager) runStages(ctx context.Context, t *Task, o Options, res *Residu
 	}
 	if o.IncludeVolumes && len(plan.Volumes) > 0 {
 		stage(t, StageVolumes)
+		if o.StopSourceBeforeVolumes {
+			if stopper, ok := m.backend.(SourceStopBackend); ok {
+				t.appendEvent(StreamStdout, "按用户选择，迁移数据卷前先停止源端编排容器以保障数据一致性…")
+				if serr := stopper.StopStack(ctx, o.Source, o.StackName); serr != nil {
+					return fmt.Errorf("迁移数据卷前停止源端编排失败：%w", serr)
+				}
+				res.SourceStopped = true
+				t.setResidual(*res)
+				t.appendEvent(StreamStdout, "已停止源端编排容器，开始导出并传输数据卷（迁移完成后不会自动重启源端，请按需手动处理）")
+			} else {
+				t.appendEvent(StreamStdout, "当前后端未启用停源接口，跳过停源步骤直接导出数据卷")
+			}
+		}
 		for i, vol := range plan.Volumes {
 			if err := m.guard(ctx, o, source, false); err != nil {
 				return err
@@ -88,6 +101,7 @@ func (m *Manager) runStages(ctx context.Context, t *Task, o Options, res *Residu
 				return fmt.Errorf("迁移数据卷 %s 失败：%w", vol, err)
 			}
 			res.VolumesRestored++
+			res.RestoredVolumeNames = append(res.RestoredVolumeNames, vol)
 			t.setResidual(*res)
 		}
 		t.appendEvent(StreamStdout, "数据卷迁移完成，共 "+itoa(len(plan.Volumes))+" 个")

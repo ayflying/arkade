@@ -32,6 +32,8 @@ type connection struct {
 	closeCh        chan struct{} // 关闭信号，供读/写/心跳三条路径感知
 	lastSeen       time.Time     // 最后收到消息的时间，受 mu 保护
 	health         healthSample  // 最新心跳摘要，受 mu 保护
+	osName         string        // 握手阶段上报的操作系统（只读）
+	arch           string        // 握手阶段上报的 CPU 架构（如 amd64/arm64，只读）
 	requestHandler func(agentID string, env *envelope.Envelope) *envelope.Envelope
 }
 

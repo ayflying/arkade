@@ -30,13 +30,14 @@ type VolumePlan struct {
 }
 
 type Options struct {
-	StackName      string
-	Source         string
-	Target         string
-	IncludeVolumes bool
-	StartAfter     bool
-	RequestID      string
-	OwnerID        string
+	StackName               string
+	Source                  string
+	Target                  string
+	IncludeVolumes          bool
+	StopSourceBeforeVolumes bool
+	StartAfter              bool
+	RequestID               string
+	OwnerID                 string
 }
 
 type ownerContextKey struct{}

@@ -55,7 +55,7 @@ func (m *Manager) Submit(ctx context.Context, opts Options) (Snapshot, error) {
 	if opts.RequestID != "" {
 		if id, ok := m.byRequest[key]; ok {
 			if t, ok := m.tasks[id]; ok {
-				if t.Name != opts.StackName || t.Source != opts.Source || t.Target != opts.Target || t.IncludeVolumes != opts.IncludeVolumes || t.StartAfter != opts.StartAfter {
+				if t.Name != opts.StackName || t.Source != opts.Source || t.Target != opts.Target || t.IncludeVolumes != opts.IncludeVolumes || t.StopSourceBeforeVolumes != opts.StopSourceBeforeVolumes || t.StartAfter != opts.StartAfter {
 					m.mu.Unlock()
 					return Snapshot{}, ErrDuplicateRequest
 				}
@@ -86,7 +86,7 @@ func (m *Manager) Submit(ctx context.Context, opts Options) (Snapshot, error) {
 	// live task needs space; idempotency for retained tasks is never evicted first.
 	m.makeRoomLocked()
 	id := newTaskID()
-	t := &Task{id: id, Name: opts.StackName, RequestID: opts.RequestID, OwnerID: opts.OwnerID, Source: opts.Source, Target: opts.Target, IncludeVolumes: opts.IncludeVolumes, StartAfter: opts.StartAfter, Enabled: true, status: StatusQueued, createdAt: m.now()}
+	t := &Task{id: id, Name: opts.StackName, RequestID: opts.RequestID, OwnerID: opts.OwnerID, Source: opts.Source, Target: opts.Target, IncludeVolumes: opts.IncludeVolumes, StopSourceBeforeVolumes: opts.StopSourceBeforeVolumes, StartAfter: opts.StartAfter, Enabled: true, status: StatusQueued, createdAt: m.now()}
 	m.tasks[id] = t
 	m.busyPair[pk] = id
 	if opts.RequestID != "" {

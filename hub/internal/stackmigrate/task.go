@@ -97,10 +97,16 @@ type Residual struct {
 	ImagesImported int
 	// VolumesRestored 是已恢复到目标端的卷数。
 	VolumesRestored int
+	// RestoredVolumeNames 是本次迁移确认已写入目标端的数据卷名清单（用于失败后精确归属清理）。
+	RestoredVolumeNames []string
 	// ComposeWritten 表示配置是否已写到目标端。
 	ComposeWritten bool
 	// Started 表示是否已在目标端启动过。
 	Started bool
+	// SourceStopped 表示迁移数据卷前按用户选择停止过源端编排。
+	SourceStopped bool
+	// CleanedUp 表示管理员已通过一键清理接口清除目标端残留。
+	CleanedUp bool
 	// Uncertain means an interrupted mutation may have left partial effects.
 	Uncertain bool
 }
@@ -149,6 +155,8 @@ type Task struct {
 	Target string
 	// IncludeVolumes 表示本次是否迁移数据卷。
 	IncludeVolumes bool
+	// StopSourceBeforeVolumes 表示迁移数据卷前是否先停止源端容器。
+	StopSourceBeforeVolumes bool
 	// StartAfter 表示迁移完成后是否启动。
 	StartAfter bool
 	// Enabled 是本次迁移是否选择执行（false 表示只校验并报告计划）。
@@ -185,10 +193,11 @@ type Snapshot struct {
 	TaskID         string
 	OwnerID        string
 	Name           string
-	Source         string
-	Target         string
-	IncludeVolumes bool
-	StartAfter     bool
+	Source                  string
+	Target                  string
+	IncludeVolumes          bool
+	StopSourceBeforeVolumes bool
+	StartAfter              bool
 	Status         string
 	Events         []Event
 	NextCursor     int64
@@ -266,10 +275,10 @@ func (t *Task) snapshot(after int64) Snapshot {
 
 	out := Snapshot{
 		TaskID: t.id, OwnerID: t.OwnerID, Name: t.Name, Source: t.Source, Target: t.Target,
-		IncludeVolumes: t.IncludeVolumes, StartAfter: t.StartAfter,
+		IncludeVolumes: t.IncludeVolumes, StopSourceBeforeVolumes: t.StopSourceBeforeVolumes, StartAfter: t.StartAfter,
 		Status: t.status, NextCursor: t.nextSeq, Truncated: t.truncated,
 		Error: t.errText, Stage: t.stage, StageTitle: StageTitle(t.stage),
-		Residual: t.residual, ImageCount: t.imageCount, VolumeCount: t.volumeCount,
+		Residual: cloneResidual(t.residual), ImageCount: t.imageCount, VolumeCount: t.volumeCount,
 		SkippedVolumes: t.skippedVolumes, BindDirs: t.bindDirs, BytesCopied: t.bytesCopied,
 		CreatedAt: t.createdAt, StartedAt: t.startedAt, FinishedAt: t.finishedAt,
 	}

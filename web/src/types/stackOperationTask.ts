@@ -189,7 +189,14 @@ export interface StackOperationTask {
   started_at: string
   finished_at: string
   /** Migration interruption can leave mutations whose outcome is not confirmed. */
-  residual?: { uncertain: boolean }
+  residual?: {
+    uncertain: boolean
+    compose_written?: boolean
+    volumes_restored?: number
+    restored_volume_names?: string[]
+    source_stopped?: boolean
+    cleaned_up?: boolean
+  }
 }
 
 export interface StackOperationTaskResponse {
@@ -257,6 +264,10 @@ export interface StackMigrateRequest {
    */
   include_volumes: boolean
   /**
+   * 迁移数据卷前是否先停止源端容器以保障数据库一致性。**默认 false**。
+   */
+  stop_source_before_volumes?: boolean
+  /**
    * 迁移完成后是否自动启动目标上的编排。**默认 false**。
    *
    * 自动启动会在目标服务器上创建并运行容器，属于有副作用的动作，
@@ -265,6 +276,36 @@ export interface StackMigrateRequest {
   start_after: boolean
   /** 硬性确认位：后端要求必须为 true */
   confirmation: true
+}
+
+export interface StackMigratePreflightIssue {
+  code: string
+  message: string
+}
+
+export interface StackMigratePreflightReport {
+  ready: boolean
+  blockers: StackMigratePreflightIssue[]
+  warnings: StackMigratePreflightIssue[]
+  source_os?: string
+  source_arch?: string
+  target_os?: string
+  target_arch?: string
+  target_free_bytes?: number
+  target_disk_known: boolean
+  image_count: number
+  volumes: string[]
+  bind_dirs: number
+  external_volumes: string[]
+  published_ports: number[]
+}
+
+export interface StackMigrateCleanupResponse {
+  task_id: string
+  target_agent_id: string
+  compose_removed: boolean
+  volumes_removed: string[]
+  warnings?: string[]
 }
 
 /**
@@ -328,6 +369,15 @@ export function normalizeOperationTask(raw: unknown): StackOperationTask | null 
     ? r.output.map(normalizeEvent).filter((e): e is StackOperationEvent => e !== null)
     : []
 
+  const rawResidual =
+    r.residual !== null && typeof r.residual === 'object'
+      ? (r.residual as Record<string, unknown>)
+      : r.migrate !== null && typeof r.migrate === 'object' &&
+          (r.migrate as Record<string, unknown>).residual !== null &&
+          typeof (r.migrate as Record<string, unknown>).residual === 'object'
+        ? ((r.migrate as Record<string, unknown>).residual as Record<string, unknown>)
+        : null
+
   return {
     task_id: taskId,
     name: typeof r.name === 'string' ? r.name : '',
@@ -352,8 +402,17 @@ export function normalizeOperationTask(raw: unknown): StackOperationTask | null 
     sync_warning: typeof r.sync_warning === 'string' ? r.sync_warning : '',
     started_at: typeof r.started_at === 'string' ? r.started_at : '',
     finished_at: typeof r.finished_at === 'string' ? r.finished_at : '',
-    residual: r.residual !== null && typeof r.residual === 'object'
-      ? { uncertain: (r.residual as Record<string, unknown>).uncertain === true }
+    residual: rawResidual !== null
+      ? {
+          uncertain: rawResidual.uncertain === true,
+          compose_written: rawResidual.compose_written === true,
+          volumes_restored: finiteNumber(rawResidual.volumes_restored, 0),
+          restored_volume_names: Array.isArray(rawResidual.restored_volume_names)
+            ? rawResidual.restored_volume_names.filter((s): s is string => typeof s === 'string')
+            : [],
+          source_stopped: rawResidual.source_stopped === true,
+          cleaned_up: rawResidual.cleaned_up === true
+        }
       : undefined
   }
 }

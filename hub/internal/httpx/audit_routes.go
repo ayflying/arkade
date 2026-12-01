@@ -108,6 +108,14 @@ var auditRoutes = map[string]auditRoute{
 		Action:      audit.ActionStackMigrate,
 		TargetParam: "name",
 	},
+	"/api/agents/{agentID}/stacks/{name}/migrate-preflight": {
+		Action:      audit.ActionStackMigratePreflight,
+		TargetParam: "name",
+	},
+	"/api/agents/{agentID}/stacks/{name}/migrate-tasks/{taskID}/cleanup": {
+		Action:      audit.ActionStackMigrateCleanup,
+		TargetParam: "name",
+	},
 
 	// 编排任务仅记录受理，不把202当作实际执行成功；输出不入审计。
 	"/api/agents/{agentID}/stacks/{name}/env":                         {Action: audit.ActionStackUpdate, TargetParam: "name"},
