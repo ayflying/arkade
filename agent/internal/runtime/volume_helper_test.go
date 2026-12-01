@@ -353,12 +353,19 @@ func TestHelperImageIDOnlyTreats404AsMissing(t *testing.T) {
 		name        string
 		status      int
 		body        string
+		inContainer bool
 		wantMissing bool
 	}{
-		{"镜像确实不存在", http.StatusNotFound, `{"message":"No such image: alpine:3.20"}`, true},
-		{"引擎内部错误", http.StatusInternalServerError, `{"message":"boom"}`, false},
+		// 裸机场景：缺默认镜像不探测自身容器，只认 404 为缺镜像。
+		{"镜像确实不存在", http.StatusNotFound, `{"message":"No such image: alpine:3.20"}`, false, true},
+		// 即使在容器内，引擎 5xx 也绝不能误判为缺镜像或继续回退探测。
+		{"引擎内部错误", http.StatusInternalServerError, `{"message":"boom"}`, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			prevIn := inContainerEnv
+			inContainerEnv = func() bool { return tc.inContainer }
+			defer func() { inContainerEnv = prevIn }()
+
 			e := helperEngine(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if strings.HasSuffix(r.URL.Path, "/images/"+DefaultHelperImage+"/json") {
 					w.WriteHeader(tc.status)
