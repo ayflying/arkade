@@ -12,13 +12,13 @@ import (
 
 func TestExistingTargetVolumeNeverExtracts(t *testing.T) {
 	var runs atomic.Int32
-	imp := NewImporter(t.TempDir(), func(ctx context.Context, args ...string) ([]byte, error) {
+	imp := NewImporter(t.TempDir(), funcEngineOf(func(ctx context.Context, args ...string) ([]byte, error) {
 		if args[0] == "volume" {
 			return []byte("existing\n"), nil
 		}
 		runs.Add(1)
 		return nil, nil
-	})
+	}))
 	data := []byte("archive")
 	snap, _, err := imp.Begin(t.Context(), "existing", "p", int64(len(data)), sha(data), "task")
 	if err != nil {
@@ -33,12 +33,12 @@ func TestExistingTargetVolumeNeverExtracts(t *testing.T) {
 func TestConcurrentCommitExtractsExactlyOnce(t *testing.T) {
 	var runs atomic.Int32
 	fd := &fakeDocker{}
-	imp := NewImporter(t.TempDir(), func(ctx context.Context, args ...string) ([]byte, error) {
+	imp := NewImporter(t.TempDir(), funcEngineOf(func(ctx context.Context, args ...string) ([]byte, error) {
 		if args[0] == "run" {
 			runs.Add(1)
 		}
 		return fd.run(ctx, args...)
-	})
+	}))
 	data := []byte("archive")
 	snap, _, err := imp.Begin(t.Context(), "new", "p", int64(len(data)), sha(data), "task")
 	if err != nil {
@@ -57,7 +57,7 @@ func TestConcurrentCommitExtractsExactlyOnce(t *testing.T) {
 }
 func TestCancelReceivingCleansOnlyArchive(t *testing.T) {
 	root := t.TempDir()
-	imp := NewImporter(root, func(context.Context, ...string) ([]byte, error) { t.Fatal("cancel ran engine"); return nil, nil })
+	imp := NewImporter(root, funcEngineOf(func(context.Context, ...string) ([]byte, error) { t.Fatal("cancel ran engine"); return nil, nil }))
 	snap, _, err := imp.Begin(t.Context(), "new", "p", 3, sha([]byte("abc")), "task")
 	if err != nil {
 		t.Fatal(err)
@@ -73,13 +73,13 @@ func TestCancelReceivingCleansOnlyArchive(t *testing.T) {
 }
 func TestMissingSourceNeverCreatesVolume(t *testing.T) {
 	var runs int
-	exp := NewVolumeExporter(t.TempDir(), func(ctx context.Context, args ...string) ([]byte, error) {
+	exp := NewVolumeExporter(t.TempDir(), funcEngineOf(func(ctx context.Context, args ...string) ([]byte, error) {
 		if args[0] == "volume" {
 			return []byte("No such volume"), errors.New("not found")
 		}
 		runs++
 		return nil, nil
-	})
+	}))
 	if _, err := exp.Export(t.Context(), "missing", "p"); err == nil || runs != 0 {
 		t.Fatalf("missing source accepted: %v runs=%d", err, runs)
 	}
@@ -88,7 +88,7 @@ func TestCancelRunningExtraction(t *testing.T) {
 	entered := make(chan struct{})
 	removed := make(chan struct{})
 	fd := &fakeDocker{}
-	imp := NewImporter(t.TempDir(), func(ctx context.Context, args ...string) ([]byte, error) {
+	imp := NewImporter(t.TempDir(), funcEngineOf(func(ctx context.Context, args ...string) ([]byte, error) {
 		if args[0] == "volume" || args[0] == "inspect" {
 			return fd.run(ctx, args...)
 		}
@@ -102,7 +102,7 @@ func TestCancelRunningExtraction(t *testing.T) {
 		close(entered)
 		<-ctx.Done()
 		return nil, ctx.Err()
-	})
+	}))
 	data := []byte("abc")
 	snap, _, err := imp.Begin(t.Context(), "new", "p", 3, sha(data), "task")
 	if err != nil {

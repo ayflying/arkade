@@ -31,7 +31,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sync"
 	"time"
@@ -108,8 +107,10 @@ type VolumeExportInfo struct {
 type VolumeExporter struct {
 	// root 是归档存放目录（transfers 下的子目录）。
 	root string
-	// docker 是执行 docker 命令的函数，可被测试替换。
-	docker func(ctx context.Context, args ...string) ([]byte, error)
+	// engine 是执行引擎命令的通道，可被测试替换。
+	engine Engine
+	// resolveHelperImage 可选：动态解析可用于 tar 的本地辅助镜像（支持 HELPER_IMAGE 与自身回退）。
+	resolveHelperImage HelperImageResolver
 	// now 可被测试替换。
 	now func() time.Time
 
@@ -122,23 +123,29 @@ type VolumeExporter struct {
 //
 // root 必须是一个**专用目录**（不与 stacks/、backups/ 混放），
 // 由调用方保证它已创建且权限正确。
-func NewVolumeExporter(root string, docker func(ctx context.Context, args ...string) ([]byte, error)) *VolumeExporter {
-	if docker == nil {
-		docker = defaultDocker
+func NewVolumeExporter(root string, engine Engine) *VolumeExporter {
+	if engine == nil {
+		engine = NewExecEngine("", nil)
 	}
 	e := &VolumeExporter{
 		root:     root,
-		docker:   docker,
+		engine:   engine,
 		now:      time.Now,
 		archives: make(map[string]*volumeArchive),
 	}
 	return e
 }
 
-// defaultDocker 是默认的 docker 命令执行器。
-func defaultDocker(ctx context.Context, args ...string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, "docker", args...)
-	return cmd.CombinedOutput()
+// SetHelperImageResolver 注入本地辅助镜像解析器；未注入时回退默认 alpine:3.20。
+func (e *VolumeExporter) SetHelperImageResolver(fn HelperImageResolver) {
+	e.resolveHelperImage = fn
+}
+
+func (e *VolumeExporter) helperImageFor(ctx context.Context) (string, error) {
+	if e.resolveHelperImage == nil {
+		return defaultHelperImage, nil
+	}
+	return e.resolveHelperImage(ctx)
 }
 
 // validVolumeName 校验卷名。
@@ -179,7 +186,7 @@ func (e *VolumeExporter) Export(ctx context.Context, volume, project string) (Vo
 		return VolumeExportInfo{}, fmt.Errorf("%w: %q", ErrBadVolumeName, volume)
 	}
 
-	if out, err := e.docker(ctx, "volume", "inspect", volume); err != nil {
+	if out, err := e.engine.Output(ctx, "volume", "inspect", volume); err != nil {
 		return VolumeExportInfo{}, filterDockerError(fmt.Errorf("%w: %s", err, out))
 	}
 	// 数量上限在落盘**之前**判断：否则会先写满磁盘再报"超限"。
@@ -211,28 +218,23 @@ func (e *VolumeExporter) Export(ctx context.Context, volume, project string) (Vo
 	}
 	tarPath := filepath.Join(dir, "volume.tar")
 
-	// 用临时容器的 tar：与 backup.go 同一条路径。
-	// 挂载为 :ro——导出绝不能修改源数据。
-	if _, derr := runArchiveHelper(ctx, e.docker,
-		"-v", volume+":/from:ro",
-		"-v", dir+":/backup",
-		"alpine:3.20",
-		"tar", "-cf", "/backup/volume.tar", "-C", "/from", "."); derr != nil {
+	img, ierr := e.helperImageFor(ctx)
+	if ierr != nil {
+		_ = os.RemoveAll(dir)
+		return VolumeExportInfo{}, filterDockerError(ierr)
+	}
+
+	// 共用流式归档层：边落盘边算 SHA-256，超限立即中断容器，绝不把磁盘写满。
+	sha, size, derr := ArchiveVolumeToFile(ctx, e.engine, img, volume, tarPath, MaxVolumeArchiveBytes)
+	if derr != nil {
 		if errors.Is(derr, ErrHelperCleanup) {
 			return VolumeExportInfo{}, derr
 		}
 		_ = os.RemoveAll(dir)
+		if errors.Is(derr, ErrVolumeArchiveTooLarge) {
+			return VolumeExportInfo{}, ErrVolumeArchiveTooLarge
+		}
 		return VolumeExportInfo{}, filterDockerError(derr)
-	}
-
-	sha, size, herr := hashFile(tarPath)
-	if herr != nil {
-		_ = os.RemoveAll(dir)
-		return VolumeExportInfo{}, herr
-	}
-	if size > MaxVolumeArchiveBytes {
-		_ = os.RemoveAll(dir)
-		return VolumeExportInfo{}, ErrVolumeArchiveTooLarge
 	}
 
 	e.mu.Lock()

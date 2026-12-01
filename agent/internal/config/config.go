@@ -46,6 +46,9 @@ type Config struct {
 	// ComposeSourceMount 是上面那个目录在容器内的挂载点。
 	// 留空用 runtime.DefaultHostMount。
 	ComposeSourceMount string `toml:"compose_source_mount"`
+	// HelperImage 显式指定卷文件管理、外部编排读取、卷备份与迁移使用的本地辅助镜像。
+	// 留空时默认尝试 alpine:3.20，本地缺失时回退当前容器自身镜像。
+	HelperImage string `toml:"helper_image"`
 }
 
 // 默认值集中定义，避免散落在各处的魔法数字。
@@ -144,6 +147,9 @@ func applyEnvOverrides(c *Config) {
 	}
 	if v := strings.TrimSpace(os.Getenv("COMPOSE_SOURCE_MOUNT")); v != "" {
 		c.ComposeSourceMount = v
+	}
+	if v := strings.TrimSpace(os.Getenv("HELPER_IMAGE")); v != "" {
+		c.HelperImage = v
 	}
 }
 

@@ -122,20 +122,34 @@ type ImportSnapshot struct {
 // Importer 管理全部卷导入任务。
 type Importer struct {
 	root string
-	// docker 执行 docker 命令（可被测试替换）。
-	docker func(ctx context.Context, args ...string) ([]byte, error)
-	now    func() time.Time
+	// engine 执行引擎命令（可被测试替换）。
+	engine Engine
+	// resolveHelperImage 可选：动态解析可用于 tar 的本地辅助镜像（支持 HELPER_IMAGE 与自身回退）。
+	resolveHelperImage HelperImageResolver
+	now                func() time.Time
 
 	mu   sync.Mutex
 	task map[string]*importTask
 }
 
 // NewImporter 构造卷导入管理器。
-func NewImporter(root string, docker func(ctx context.Context, args ...string) ([]byte, error)) *Importer {
-	if docker == nil {
-		docker = defaultDocker
+func NewImporter(root string, engine Engine) *Importer {
+	if engine == nil {
+		engine = NewExecEngine("", nil)
 	}
-	return &Importer{root: root, docker: docker, now: time.Now, task: make(map[string]*importTask)}
+	return &Importer{root: root, engine: engine, now: time.Now, task: make(map[string]*importTask)}
+}
+
+// SetHelperImageResolver 注入本地辅助镜像解析器；未注入时回退默认 alpine:3.20。
+func (m *Importer) SetHelperImageResolver(fn HelperImageResolver) {
+	m.resolveHelperImage = fn
+}
+
+func (m *Importer) helperImageFor(ctx context.Context) (string, error) {
+	if m.resolveHelperImage == nil {
+		return defaultHelperImage, nil
+	}
+	return m.resolveHelperImage(ctx)
 }
 
 // Begin 开始（或复用）一次卷导入。

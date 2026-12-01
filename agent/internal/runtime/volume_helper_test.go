@@ -378,3 +378,67 @@ func TestHelperImageIDOnlyTreats404AsMissing(t *testing.T) {
 		})
 	}
 }
+
+// TestHelperImageOverrideAndSelfFallback 验证显式 HELPER_IMAGE 覆盖与容器内自身镜像回退策略。
+func TestHelperImageOverrideAndSelfFallback(t *testing.T) {
+	t.Run("显式配置命中自定义镜像", func(t *testing.T) {
+		e := helperEngine(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasSuffix(r.URL.Path, "/images/registry.local%2Falpine:3.20/json") ||
+				strings.HasSuffix(r.URL.Path, "/images/registry.local/alpine:3.20/json") {
+				_, _ = w.Write([]byte(`{"Id":"sha256:custom-helper"}`))
+				return
+			}
+			w.WriteHeader(http.StatusNotFound)
+		}))
+		e.helperImage = "registry.local/alpine:3.20"
+		id, err := e.ResolveHelperImage(context.Background())
+		if err != nil || id != "sha256:custom-helper" {
+			t.Fatalf("自定义镜像解析失败: id=%q err=%v", id, err)
+		}
+	})
+
+	t.Run("显式配置缺失时不静默回退并准确报出镜像名", func(t *testing.T) {
+		prevIn := inContainerEnv
+		inContainerEnv = func() bool { return true }
+		defer func() { inContainerEnv = prevIn }()
+
+		e := helperEngine(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.Contains(r.URL.Path, "/containers/") {
+				t.Errorf("显式配置缺失时不应回退探测自身容器: %s", r.URL.Path)
+			}
+			w.WriteHeader(http.StatusNotFound)
+		}))
+		e.helperImage = "registry.local/missing:1"
+		_, err := e.ResolveHelperImage(context.Background())
+		if !errors.Is(err, ErrHelperImageMissing) {
+			t.Fatalf("期望 ErrHelperImageMissing，实际 %v", err)
+		}
+		if got := MissingHelperImageName(err); got != "registry.local/missing:1" {
+			t.Fatalf("缺失镜像名应为 registry.local/missing:1，实际 %q", got)
+		}
+	})
+
+	t.Run("默认镜像缺失且运行在容器内时回退使用自身镜像", func(t *testing.T) {
+		prevIn := inContainerEnv
+		inContainerEnv = func() bool { return true }
+		defer func() { inContainerEnv = prevIn }()
+		t.Setenv("HOSTNAME", "arkade-agent-self")
+
+		e := helperEngine(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case strings.HasSuffix(r.URL.Path, "/images/"+DefaultHelperImage+"/json"):
+				w.WriteHeader(http.StatusNotFound)
+			case strings.HasSuffix(r.URL.Path, "/containers/arkade-agent-self/json"):
+				_, _ = w.Write([]byte(`{"Id":"cid-self-123","Image":"sha256:arkade-self-image"}`))
+			case strings.HasSuffix(r.URL.Path, "/containers/cid-self-123/json"):
+				_, _ = w.Write([]byte(`{"Id":"cid-self-123","Image":"sha256:arkade-self-image"}`))
+			default:
+				w.WriteHeader(http.StatusNotFound)
+			}
+		}))
+		id, err := e.ResolveHelperImage(context.Background())
+		if err != nil || id != "sha256:arkade-self-image" {
+			t.Fatalf("应回退到自身镜像，实际 id=%q err=%v", id, err)
+		}
+	})
+}

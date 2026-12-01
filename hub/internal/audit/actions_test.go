@@ -19,11 +19,17 @@ func TestAllActionsHaveLabels(t *testing.T) {
 	// 而这里的用意正是"新增常量时必须来加一行"，漏了会编译不过或此测试失败。
 	all := []string{
 		ActionContainerStart, ActionContainerStop, ActionContainerRestart, ActionContainerRemove,
+		ActionContainerRecreate, ActionContainerExec,
 		ActionStackCreate, ActionStackUpdate, ActionStackDelete, ActionStackAction,
-		ActionImageRemove, ActionNetworkRemove, ActionVolumeRemove,
+		ActionStackDraft, ActionStackPreview, ActionStackAdopt, ActionStackRetryAdopt,
+		ActionStackCopyConfig, ActionStackMigrate,
+		ActionImagePull, ActionImageExport, ActionImageImport, ActionImageMigrate, ActionImageCancel,
+		ActionImageRemove, ActionNetworkRemove, ActionVolumeRemove, ActionVolumeFiles,
 		ActionAgentUpdate, ActionAgentDelete, ActionAgentDisable, ActionAgentEnable,
+		ActionAgentCreate, ActionAgentTokenReset, ActionAgentTokenRenew, ActionAgentSelfUpdate,
 		ActionUserCreate, ActionUserUpdate, ActionUserDelete, ActionUserLogin, ActionUserLogout,
 		ActionGroupCreate, ActionGroupUpdate, ActionGroupDelete,
+		ActionMonitorUpdate, ActionMonitorTest,
 		ActionAPIKeyCreate, ActionAPIKeyRevoke,
 	}
 	for _, a := range all {

@@ -9,13 +9,44 @@ package httpx
 // 因此它和 chi.Walk 一样能证明"真实注册了哪些接口"。
 
 import (
+	"io"
+	"log/slog"
 	"strings"
 	"testing"
 
 	"github.com/gogf/gf/v2/net/ghttp"
 
+	"arkade/hub/internal/agentlink"
 	"arkade/hub/internal/audit"
+	"arkade/hub/internal/monitor"
+	"arkade/hub/internal/stackmigrate"
 )
+
+// newRouteGuardServer 构造包含全部路由模块的 ghttp.Server，不依赖实时 PostgreSQL。
+//
+// 为什么不经过 newTestEnv：路由结构守卫只检查"实际注册了哪些路由以及审计表是否完整"，
+// 不发起任何数据库查询。解除数据库依赖后，即使在未启动 PG 的开发机上也能秒级运行
+// 全部守卫测试，且强制注入 MonitorService/MonitorEngine/Identity/StackMigrate，
+// 杜绝任何条件装配路由逃逸检查。
+func newRouteGuardServer(t *testing.T) *ghttp.Server {
+	t.Helper()
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	reg := agentlink.NewRegistry()
+	s := NewRouter(Deps{
+		Log:            log,
+		Registry:       reg,
+		Ops:            agentlink.NewOps(reg),
+		StackMigrate:   stackmigrate.New(newHTTPMigrateBackend()),
+		MonitorService: &monitor.Service{},
+		MonitorEngine:  &monitor.Engine{},
+		Identity:       &identityServices{},
+		HubVersion:     "test",
+	})
+	// GoFrame 的 Group 路由在 Start() 时才会真正展开进 GetRoutes()；
+	// 只起本地随机端口即可完成展开，无需 PostgreSQL。
+	_ = startRouterForTest(t, s)
+	return s
+}
 
 // serverOf 从 NewRouter 的返回值取出 ghttp.Server 以便遍历路由。
 func serverOf(t *testing.T, h interface{}) *ghttp.Server {
@@ -72,8 +103,7 @@ type routeEntry struct {
 //
 // 这条测试把上述约束钉死：ALL 只允许出现在 `/*` 这一条兜底路由上。
 func TestOnlyFallbackUsesUnqualifiedRoute(t *testing.T) {
-	e := newTestEnv(t)
-	s := serverOf(t, e.router)
+	s := newRouteGuardServer(t)
 
 	for _, ri := range gfRoutes(s) {
 		if ri.Method != "ALL" {
@@ -95,10 +125,7 @@ func isFallbackRoute(method string) bool { return method == "ALL" }
 // 这是本任务最重要的一条结构性测试：它把"审计必须覆盖所有写接口"
 // 从一句约定变成了机器可验证的约束。
 func TestEveryMutatingRouteHasAuditAction(t *testing.T) {
-	e := newTestEnv(t)
-
-	// NewRouter 返回 ghttp.Server，用 GetRoutes 遍历真实注册的路由。
-	s := serverOf(t, e.router)
+	s := newRouteGuardServer(t)
 
 	var missing []string
 	for _, ri := range gfRoutes(s) {
@@ -144,8 +171,7 @@ func TestEveryMutatingRouteHasAuditAction(t *testing.T) {
 // 会误导后来人以为那个接口还在，而且改名时容易连带改错。
 // 这里只告警不失败过于宽松，直接失败更好——死配置就该清掉。
 func TestAuditRoutesHaveNoDanglingEntries(t *testing.T) {
-	e := newTestEnv(t)
-	s := serverOf(t, e.router)
+	s := newRouteGuardServer(t)
 
 	// 收集真实存在的路径模式。
 	real := map[string]bool{}
@@ -176,8 +202,7 @@ func TestAuditRoutesHaveNoDanglingEntries(t *testing.T) {
 // 不报错，审计照记，只是 target 列永远为空——没有任何信号。
 // 这类问题只能靠机械校验发现。
 func TestAuditTargetParamExists(t *testing.T) {
-	e := newTestEnv(t)
-	s := serverOf(t, e.router)
+	s := newRouteGuardServer(t)
 
 	// 路径模式 → 该模式里出现过的参数名。
 	paramsOf := map[string]map[string]bool{}
@@ -203,6 +228,31 @@ func TestAuditTargetParamExists(t *testing.T) {
 	check("auditRoutes", auditRoutes)
 	check("auditDeleteOverrides", auditDeleteOverrides)
 	check("auditPutOverrides", auditPutOverrides)
+}
+
+// TestAuditRouteMappingsForMonitorAndMigrate 验证监控写接口与编排迁移的精确审计映射。
+func TestAuditRouteMappingsForMonitorAndMigrate(t *testing.T) {
+	cases := []struct {
+		method      string
+		pattern     string
+		wantAction  string
+		wantParam   string
+		wantSubAct  bool
+	}{
+		{"PUT", "/api/monitor/config", audit.ActionMonitorUpdate, "", false},
+		{"POST", "/api/monitor/test", audit.ActionMonitorTest, "", false},
+		{"POST", "/api/agents/{agentID}/stacks/{name}/migrate", audit.ActionStackMigrate, "name", false},
+	}
+	for _, tc := range cases {
+		got := resolveAuditRoute(tc.pattern, tc.method, tc.pattern)
+		if got.Action != tc.wantAction || got.TargetParam != tc.wantParam || got.SubAction != tc.wantSubAct {
+			t.Errorf("%s %s 映射错误: got=%+v want=(Action:%q TargetParam:%q SubAction:%v)",
+				tc.method, tc.pattern, got, tc.wantAction, tc.wantParam, tc.wantSubAct)
+		}
+		if !audit.Known(got.Action) {
+			t.Errorf("动作 %q 缺少中文名映射", got.Action)
+		}
+	}
 }
 
 // extractRouteParams 从路径模式里抽出 {name} 形式的参数名。

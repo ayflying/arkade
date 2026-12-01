@@ -22,10 +22,10 @@ import (
 	"arkade/protocol/envelope"
 )
 
-// Options 是本机执行器的启动配置。ComposeBin 为 docker 可执行文件路径。
+// Options 是本机执行器的启动配置。ComposeBin 为引擎可执行文件路径。
 type Options struct {
-	DataDir, Runtime, Endpoint, ComposeBin, AgentID string
-	Log                                             *slog.Logger
+	DataDir, Runtime, Endpoint, ComposeBin, HelperImage, AgentID string
+	Log                                                          *slog.Logger
 }
 
 // Info 是可公开给 Hub 的运行时信息；Capabilities 与实际注册方法完全对应。
@@ -88,7 +88,11 @@ func New(ctx context.Context, opts Options) (*Executor, error) {
 	}
 	var rt runtime.Runtime = runtime.NewNone("")
 	if kind != "none" {
-		rt, err = runtime.NewWithContext(ctx, runtime.Config{Socket: opts.Endpoint, PreferPodman: kind == "podman"})
+		rt, err = runtime.NewWithContext(ctx, runtime.Config{
+			Socket:       opts.Endpoint,
+			PreferPodman: kind == "podman",
+			HelperImage:  opts.HelperImage,
+		})
 		if err != nil {
 			log.Warn("本机运行时不可用，降级为 none")
 			rt = runtime.NewNone("")
@@ -127,12 +131,19 @@ func newWithRuntime(ctx context.Context, opts Options, rt runtime.Runtime, dir s
 		host = ""
 	}
 	mgr := compose.NewManager(dir, host)
-	mgr.SetBinary(opts.ComposeBin)
+	if strings.TrimSpace(opts.ComposeBin) != "" {
+		mgr.SetBinary(opts.ComposeBin)
+	} else if ri.Kind == runtime.KindPodman {
+		mgr.SetBinary("podman")
+	}
 	mgr.RootCtx = root
 	if src, ok := rt.(interface {
 		ListContainerLabels(context.Context) ([]compose.ContainerLabels, error)
 	}); ok {
 		mgr.SetLabelSource(src)
+	}
+	if resolver, ok := rt.(runtime.HelperImageResolver); ok {
+		mgr.SetHelperImageResolver(resolver.ResolveHelperImage)
 	}
 	handler.RegisterDefaultsFull(e.reg, rt, mgr, image, filepath.Join(dir, imagetransfer.TransfersDirName()), log)
 	handler.RegisterEmbeddedSelfUpdate(e.reg, rt)

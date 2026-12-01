@@ -181,36 +181,37 @@ func (m *Importer) Commit(ctx context.Context, taskID, sha string) (ImportSnapsh
 		t.fail("目标数据卷已存在或无法确认安全，已拒绝覆盖")
 		return t.snapshot(), err
 	}
-	// 解包：临时容器把归档解进目标卷。
-	// 目标卷不存在时 docker run -v <name>:/to 会自动创建它。
-	out, derr := runArchiveHelper(runCtx, m.docker,
-		"-v", t.volume+":/to",
-		"-v", t.dir+":/from:ro",
-		"alpine:3.20",
-		"tar", "-xf", "/from/archive.tar", "-C", "/to")
+	// 解包：共用流式归档层，通过 stdin 把已校验归档喂进临时容器解包到 /to。
+	img, ierr := m.helperImageFor(runCtx)
+	var herr error
+	if ierr != nil {
+		herr = ierr
+	} else {
+		herr = ExtractVolumeFromFile(runCtx, m.engine, img, t.volume, path)
+	}
 
 	t.mu.Lock()
 	t.finishedAt = m.now()
-	if errors.Is(derr, ErrHelperCleanup) {
+	if errors.Is(herr, ErrHelperCleanup) {
 		t.cleanupFailed = true
 		t.status = ImportFailed
 		t.phase = "清理失败"
 		t.message = ErrHelperCleanup.Error()
 		t.errText = t.message
 		t.mu.Unlock()
-		return t.snapshot(), derr
+		return t.snapshot(), herr
 	}
 	if t.status == ImportCanceled {
 		t.mu.Unlock()
 		return t.snapshot(), context.Canceled
 	}
-	if derr != nil {
+	if herr != nil {
 		t.status = ImportFailed
 		t.phase = "失败"
-		t.message = filterImportError(derr, string(out))
+		t.message = filterImportError(herr, herr.Error())
 		t.errText = t.message
 		t.mu.Unlock()
-		return t.snapshot(), derr
+		return t.snapshot(), herr
 	}
 	t.status = ImportSucceeded
 	t.phase = "已完成"

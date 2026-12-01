@@ -29,7 +29,7 @@ func newLocalExecutor(ctx context.Context, cfg config.Config, db *store.DB, reg 
 		log.Warn("本机身份已禁用，未启动内置执行器")
 		return nil, nil
 	}
-	executor, err := embedded.New(ctx, embedded.Options{DataDir: cfg.Local.DataDir, Runtime: cfg.Local.Runtime, Endpoint: cfg.Local.Endpoint, ComposeBin: cfg.Local.ComposeBin, AgentID: store.LocalAgentID, Log: log})
+	executor, err := embedded.New(ctx, embedded.Options{DataDir: cfg.Local.DataDir, Runtime: cfg.Local.Runtime, Endpoint: cfg.Local.Endpoint, ComposeBin: cfg.Local.ComposeBin, HelperImage: cfg.Local.HelperImage, AgentID: store.LocalAgentID, Log: log})
 	if err != nil {
 		return nil, err
 	}

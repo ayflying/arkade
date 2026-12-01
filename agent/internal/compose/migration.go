@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"os/exec"
 	"sort"
 	"strings"
 
@@ -107,9 +106,10 @@ func (w workspaceMigrationImporter) Commit(name, config, env string) error {
 	return err
 }
 
-// MigrationEngineCommand uses the exact configured engine endpoint and sanitised environment.
-func (m *Manager) MigrationEngineCommand(ctx context.Context, args ...string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, m.runner.binary(), args...)
-	cmd.Env = m.runner.environ()
-	return cmd.CombinedOutput()
+// MigrationEngine uses the exact configured engine endpoint and sanitised environment.
+//
+// 返回实现 migrate.Engine 的执行器：短命令走 Output，卷归档走 Stream
+// （stdio 直通，不依赖宿主机路径，见 migrate/engine.go 的说明）。
+func (m *Manager) MigrationEngine() migrate.Engine {
+	return migrate.NewExecEngine(m.runner.binary(), m.runner.environ())
 }

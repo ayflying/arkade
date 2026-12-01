@@ -33,6 +33,9 @@ type Config struct {
 	// HostMount 是 HostRoot 在**本进程容器内**的挂载点。
 	// 只有 HostRoot 非空时才生效；默认见 DefaultHostMount。
 	HostMount string
+	// HelperImage 显式指定文件助手与卷归档使用的本地镜像（如内网镜像源的 alpine:3.20）。
+	// 留空时默认尝试 DefaultHelperImage，本地缺失时回退当前运行容器自身镜像。
+	HelperImage string
 }
 
 // New 按配置创建运行时。
@@ -73,6 +76,7 @@ func NewWithContext(ctx context.Context, cfg Config) (Runtime, error) {
 			if e, ok := rt.(*engine); ok {
 				e.hostRoot = cfg.HostRoot
 				e.hostMount = cfg.HostMount
+				e.helperImage = strings.TrimSpace(cfg.HelperImage)
 			}
 			return rt, nil
 		}

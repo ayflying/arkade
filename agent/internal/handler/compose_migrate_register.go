@@ -11,7 +11,7 @@ import (
 // registerMigrateHandlers 注册编排迁移的 Agent 侧方法。
 //
 // ============================ 为什么单独成函数 ============================
-// 它需要的装配点比其它方法多（传输目录、docker 执行器、编排工作区适配器），
+// 它需要的装配点比其它方法多（传输目录、引擎执行器、编排工作区适配器），
 // 全部塞进 RegisterDefaultsWithTransfer 会让那个函数再长一截，
 // 而它现在已经接近"读不完"的程度。
 //
@@ -25,8 +25,14 @@ func registerMigrateHandlers(reg *Registry, composeMgr *compose.Manager, transfe
 		return nil
 	}
 
-	exporter := migrate.NewVolumeExporter(filepath.Join(transferDir, "volumes"), composeMgr.MigrationEngineCommand)
-	importer := migrate.NewImporter(filepath.Join(transferDir, "imports"), composeMgr.MigrationEngineCommand)
+	// engine 同时服务短命令与归档数据通道（stdio 直通，见 migrate/engine.go）。
+	engine := composeMgr.MigrationEngine()
+	exporter := migrate.NewVolumeExporter(filepath.Join(transferDir, "volumes"), engine)
+	importer := migrate.NewImporter(filepath.Join(transferDir, "imports"), engine)
+	if resolver := composeMgr.HelperImageResolver(); resolver != nil {
+		exporter.SetHelperImageResolver(resolver)
+		importer.SetHelperImageResolver(resolver)
+	}
 
 	reg.Register(envelope.MethodVolumeArchiveExport, newVolumeArchiveExportHandler(exporter))
 	reg.Register(envelope.MethodVolumeArchiveOpen, newVolumeArchiveOpenHandler(exporter))

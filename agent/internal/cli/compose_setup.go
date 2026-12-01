@@ -38,6 +38,11 @@ func buildComposeManager(cfg config.Config, rt runtime.Runtime) *compose.Manager
 		return nil
 	}
 	mgr := compose.NewManager(cfg.DataDir, dockerHostFor(rt))
+	if rt != nil && !runtime.IsNone(rt) {
+		if info, err := rt.Info(context.Background()); err == nil && info.Kind == runtime.KindPodman {
+			mgr.SetBinary("podman")
+		}
+	}
 	// 注入引擎探测源：Apply 执行 up 之前要确认"这个名字没被外部项目占用"，
 	// 否则一次同名新建就能按项目名接管并重建别人的生产容器。
 	// 见 compose/manager.go 里 Apply 开头那段说明。
@@ -45,6 +50,9 @@ func buildComposeManager(cfg config.Config, rt runtime.Runtime) *compose.Manager
 		ListContainerLabels(context.Context) ([]compose.ContainerLabels, error)
 	}); ok {
 		mgr.SetLabelSource(src)
+	}
+	if resolver, ok := rt.(runtime.HelperImageResolver); ok {
+		mgr.SetHelperImageResolver(resolver.ResolveHelperImage)
 	}
 	return mgr
 }

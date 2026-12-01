@@ -280,6 +280,9 @@ function groupLabelTitle(options, key) {
       group.children?.every((item) => item.key !== 'account')))
   }
   check('个人设置页不高亮侧边菜单', resolveActiveMenuKey('account') === null)
+  check('容器详情页高亮容器菜单', resolveActiveMenuKey('agent-container-detail') === 'agent-containers')
+  check('编排详情页高亮编排菜单', resolveActiveMenuKey('agent-stack-detail') === 'agent-stacks')
+  check('存储卷文件页高亮存储卷菜单', resolveActiveMenuKey('agent-volume-files') === 'agent-volumes')
   const userMenu = readFileSync(join(SRC_ROOT, 'components', 'common', 'UserMenu.vue'), 'utf8')
   check('右上角下拉保留个人设置', /key: 'account', label: '个人设置'/.test(userMenu))
 }

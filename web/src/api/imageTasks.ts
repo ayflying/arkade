@@ -217,6 +217,8 @@ export function importImage(
     // 原始 tar 流：不是 multipart，所以不能用 FormData
     xhr.setRequestHeader('Content-Type', 'application/x-tar')
     xhr.setRequestHeader('Accept', 'application/json')
+    // 与 request.ts 对齐的 CSRF 自定义请求头
+    xhr.setRequestHeader('X-Arkade-Request', '1')
     /*
      * 明确告知归档的**确切字节数**。
      *

@@ -27,6 +27,9 @@ type engine struct {
 	// 两者都为空表示"本进程不在容器里，宿主路径就是本机路径"，此时不做任何换算。
 	hostRoot  string
 	hostMount string
+	// helperImage 是显式配置的辅助容器镜像；留空时默认优先 alpine:3.20，
+	// 本地缺失时回退探测当前运行容器的自身镜像（如 arkade-agent / arkade-hub）。
+	helperImage string
 }
 
 // 编译期断言：engine 必须实现 Runtime。

@@ -346,6 +346,8 @@ var ErrSharedCannotClaim = errors.New(
 
 // serve 完成握手并驱动连接生命周期。
 func (s *Server) serve(ws *websocket.Conn, r *http.Request, auth authResult) {
+	// 读帧上限必须在读取首个 hello 之前设置，防止握手阶段被超大帧打爆内存。
+	ws.SetReadLimit(maxFrameReadBytes)
 	// 握手超时：Agent 必须在限定时间内发出 hello，否则断开，
 	// 防止半开连接占满文件描述符。
 	_ = ws.SetReadDeadline(time.Now().Add(10 * time.Second))
@@ -459,6 +461,7 @@ func (s *Server) serve(ws *websocket.Conn, r *http.Request, auth authResult) {
 		_ = ws.Close()
 		return
 	}
+	_ = ws.SetWriteDeadline(time.Now().Add(writeWait))
 	if err := ws.WriteJSON(ack); err != nil {
 		s.log.Warn("发送 HelloAck 失败", "err", err, "agent_id", agentID)
 		s.registry.Remove(conn)

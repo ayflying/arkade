@@ -100,11 +100,12 @@ var auditRoutes = map[string]auditRoute{
 		TargetParam: "name",
 		SubAction:   true,
 	},
-	// 跨服务器迁移：与其它编排动作同等对待，记为 stack.action，
-	// 具体是 migrate 由路由本身表达在审计的 path/method 里。
+	// 跨服务器迁移：单列 stack.migrate 而不是并入 stack.action。
+	// 迁移跨两台服务器、会在目标上创建编排、可能搬几十 GB 数据，
+	// 与"在某台机器上对一个编排做了一次操作"不是一回事（见 audit/actions.go）。
 	// target 取编排名，便于回答"谁把哪个编排迁走了"。
 	"/api/agents/{agentID}/stacks/{name}/migrate": {
-		Action:      audit.ActionStackAction,
+		Action:      audit.ActionStackMigrate,
 		TargetParam: "name",
 	},
 
@@ -222,6 +223,13 @@ var auditRoutes = map[string]auditRoute{
 		Action:      audit.ActionGroupUpdate,
 		TargetParam: "groupID",
 	},
+
+	// ---- 监控 ----
+	// 配置里含告警接收人与第三方渠道密钥，**正文绝不进审计**：
+	// 中间件只写路由与结果，detail 也不填请求体。
+	// 这两条曾经漏登记，导致改了告警配置在审计里只留下 unknown.PUT/POST。
+	"/api/monitor/config": {Action: audit.ActionMonitorUpdate},
+	"/api/monitor/test":   {Action: audit.ActionMonitorTest},
 }
 
 // auditUpdateOverrides 覆盖「同一路径、不同方法对应不同动作」的情况。

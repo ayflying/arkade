@@ -183,13 +183,17 @@ const ROUTE_TO_MENU_KEY: Record<string, string> = {
   audit: 'audit',
   users: 'users', groups: 'groups', settings: 'settings',
   'agent-containers': 'agent-containers',
+  // 容器详情属于「容器」这一菜单项的下级页面
+  'agent-container-detail': 'agent-containers',
   'agent-stacks': 'agent-stacks',
   // 编排详情/新建属于「容器编排」这一菜单项的下级页面
   'agent-stack-detail': 'agent-stacks',
   'agent-stack-create': 'agent-stacks',
   'agent-images': 'agent-images',
   'agent-networks': 'agent-networks',
-  'agent-volumes': 'agent-volumes'
+  'agent-volumes': 'agent-volumes',
+  // 存储卷文件管理属于「存储卷」这一菜单项的下级页面
+  'agent-volume-files': 'agent-volumes'
 }
 
 /** 根据路由名得到高亮的菜单 key；未知路由返回 null（不高亮任何项） */

@@ -19,6 +19,7 @@ import (
 
 	"arkade/hub/internal/agentlink"
 	"arkade/hub/internal/auth"
+	"arkade/hub/internal/monitor"
 	"arkade/hub/internal/stackmigrate"
 	"arkade/hub/internal/store"
 	"arkade/hub/internal/user"
@@ -130,6 +131,23 @@ func newTestEnvWithLogger(t *testing.T, log *slog.Logger) *testEnv {
 	migrateBackend := newHTTPMigrateBackend()
 	stackMigrateMgr := stackmigrate.New(migrateBackend)
 
+	// ============================ 监控服务 ============================
+	// 必须注入，否则 routes_native.go 会整体跳过监控路由的绑定，
+	// 而 TestEveryMutatingRouteHasAuditAction 只检查"实际注册的路由"——
+	// 监控的 PUT /config 与 POST /test 就会以一个"没有路由"的形式
+	// 从守卫测试里消失（这正是它们当初漏登记审计却没被发现的原因）。
+	//
+	// 用真实 Service + Engine（只构造、不 Start）：路由绑定与守卫测试
+	// 需要的是"路由真的存在"，而监控的周期采集不该在测试里跑起来。
+	monitorService, err := monitor.NewService(db, []byte("0123456789abcdef0123456789abcdef"), nil)
+	if err != nil {
+		t.Fatalf("构造监控服务失败: %v", err)
+	}
+	if _, err := monitorService.Get(t.Context()); err != nil {
+		t.Fatalf("初始化监控配置失败: %v", err)
+	}
+	monitorEngine := monitor.NewEngine(db, &monitorSource{db: db, registry: reg}, monitorService.Config, monitorService.Notify, log)
+
 	// Agent 连接要**包一层 tracker**：WebSocket 是 hijack 的连接，
 	// http.Server.Shutdown **不会**等它结束。不显式 join 的话，
 	// 测试结束时 handler 可能仍在跑并持有 DB，导致测试数据库无法释放。
@@ -149,6 +167,9 @@ func newTestEnvWithLogger(t *testing.T, log *slog.Logger) *testEnv {
 		WebDist:      "",
 		HubVersion:   "test",
 		StackMigrate: stackMigrateMgr,
+		// 监控路由必须真的被绑定，见上面 monitorService 的注释。
+		MonitorService: monitorService,
+		MonitorEngine:  monitorEngine,
 		// 与生产一致：handler 需要共享 token 才能"避开同值"生成专属密钥。
 		AgentSharedToken: composeTestAgentToken,
 		Guard:            guard,

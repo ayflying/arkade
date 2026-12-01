@@ -115,17 +115,16 @@ cd ../agent && go build -o bin/arkade-agent ./cmd/agent
 
 ## 项目状态
 
-**阶段一骨架已打通**（Hub + Agent + 前端三层能连上、能看能管）：
+当前已发布至 **`0.2.x`**，Hub + 内置本机执行面 + 远程 Agent + Web 控制面核心闭环均已实现并持续在真实 Docker 环境回归：
 
-- Hub：登录鉴权（bcrypt + 会话 Cookie）、内置本机执行、远程 Agent 连接管理、容器操作下发、PostgreSQL 版本化建表迁移器、SPA 托管
-- 本机边界：`online` 仅表示进程内执行可用，不代表 Docker 健康；运行时为 `none` 时，各类资源列表可成功返回空集合，但不代表 Docker 没有资源或健康；监控、日志与实际控制不支持
-- Agent：Docker / Podman 运行时抽象、反向连接 + 指数退避重连、心跳、本地 CLI 离线自治
-- 前端：登录页、服务器列表、容器列表（启停二次确认 + 日志抽屉）
-- 端到端验证：真实 Hub 与真实 Agent 通过 WebSocket 完成握手、心跳保活、请求往返与离线拒绝
+- **Hub 控制面**：本地账号与 OIDC 登录鉴权、多用户与用户组权限隔离、内置本机执行面（`agent-local`）、远程 Agent 专属密钥预建/重置/吊销、操作审计（覆盖全部写接口含监控配置与迁移）、容器资源实时指标与 7 天历史曲线、钉钉/邮件告警通知、按用户隔离的 MCP（Streamable HTTP）接入、PostgreSQL 版本化建表迁移器、SPA 托管、反向代理无关的 CSRF 双重防线（`Sec-Fetch-Site` + `X-Arkade-Request`）与 WebSocket 帧上限/写超时保护
+- **本机边界**：`online` 仅表示进程内执行可用，不代表 Docker 健康；运行时为 `none` 时，各类资源列表可成功返回空集合，但不代表 Docker 没有资源或健康；监控、日志与实际控制不支持
+- **Agent 执行面**：Docker / Podman 运行时抽象、反向连接 + 指数退避重连、心跳与快照、本地 CLI 离线自治、编排（Compose + `.env`）双份存储与流式卷备份、外部 Compose 发现与受限自动接管、存储卷文件管理、镜像导入/导出/跨节点迁移、跨服务器编排迁移（配置 + 镜像 + 流式数据卷）；支持通过 `HELPER_IMAGE` / `LOCAL_HELPER_IMAGE` 自定义辅助镜像，未显式配置且本地缺少 `alpine:3.20` 时自动回退容器自身镜像
+- **前端界面**：仪表盘概览、服务器管理、容器列表/详情/日志/单次命令执行、编排列表/详情/新建/备份/跨服务器迁移、镜像/网络/存储卷及卷内文件管理、操作审计、用户/用户组、系统设置（基础/监控/OIDC）与个人设置（含 MCP 密钥管理）
 
-**尚未实现**（按路线图推进）：编排双份存储、接管、镜像与仓库、迁移、审计与权限管理界面、WebSocket 实时推送。
+**后续主线规划**（详见 [docs/23-development-plan.md](docs/23-development-plan.md) 与 [docs/04-roadmap.md](docs/04-roadmap.md)）：镜像仓库统一授权、编排备份列表与恢复闭环、编排漂移 Diff 与版本回滚、跨服务器迁移预检与残留清理、单机资源创建与实时流式日志/交互终端。
 
-**已知限制**：运行时层只用假引擎做过单元测试，尚未在真实 Docker / Podman 守护进程上验证；`go test -race` 因本机缺少 CGO 工具链暂不可运行。
+**已知边界**：部分场景（如容器化部署下的卷备份/迁移、Podman 完整回归、部分前端浏览器交互）仍需在真实 Linux/Docker 节点持续验收；Windows 开发机无 CGO 时 `go test -race` 依赖 CI Linux 环境执行。
 
 ## 命名说明
 

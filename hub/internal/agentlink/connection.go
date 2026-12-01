@@ -37,6 +37,9 @@ type connection struct {
 
 // newConnection 创建一个连接对象，并启动写与心跳两个 goroutine。
 func newConnection(agentID string, ws *websocket.Conn, log *slog.Logger) *connection {
+	if ws != nil {
+		ws.SetReadLimit(maxFrameReadBytes)
+	}
 	return &connection{
 		agentID:  agentID,
 		ws:       ws,
@@ -136,6 +139,7 @@ func (c *connection) writeLoop() {
 	for {
 		select {
 		case raw := <-c.enqueue:
+			_ = c.ws.SetWriteDeadline(time.Now().Add(writeWait))
 			if err := c.ws.WriteMessage(websocket.TextMessage, raw); err != nil {
 				c.log.Warn("写消息失败，断开连接", "err", err)
 				return

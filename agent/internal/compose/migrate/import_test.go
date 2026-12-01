@@ -27,7 +27,7 @@ func newTestImporter(t *testing.T) (*Importer, *fakeDocker) {
 	if err := os.MkdirAll(root, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	return NewImporter(root, fd.run), fd
+	return NewImporter(root, funcEngineOf(fd.run)), fd
 }
 
 // sha 返回十六进制 sha256。

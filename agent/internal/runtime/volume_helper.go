@@ -316,54 +316,125 @@ func (e *engine) RunVolumeFileHelper(ctx context.Context, volume string, request
 	return out, nil
 }
 
-// HelperAvailable 检查基础镜像是否在本地。
+// HelperImageResolver 是运行时可选能力：解析本地可用的辅助容器镜像内容 ID。
+// 供编排卷备份与跨服务器卷迁移复用，与卷文件管理共用同一套镜像解析与回退规则。
+type HelperImageResolver interface {
+	ResolveHelperImage(ctx context.Context) (string, error)
+}
+
+// MissingHelperImageName 从 ErrHelperImageMissing 错误中提取缺失的镜像名，
+// 供上层拼装可执行的拉取提示。
+func MissingHelperImageName(err error) string {
+	var me *helperImageMissingError
+	if errors.As(err, &me) && strings.TrimSpace(me.Image) != "" {
+		return me.Image
+	}
+	return DefaultHelperImage
+}
+
+type helperImageMissingError struct {
+	Image string
+}
+
+func (e *helperImageMissingError) Error() string {
+	return fmt.Sprintf("%s: %s", ErrHelperImageMissing.Error(), e.Image)
+}
+
+func (e *helperImageMissingError) Unwrap() error { return ErrHelperImageMissing }
+
+// HelperAvailable 检查基础镜像是否在本地可用（含配置覆盖与自身容器回退）。
 //
 // 只有"引擎明确回答镜像不存在"才报缺镜像；连接失败、超时、daemon 5xx
 // 原样上抛——把它们统一报成"请先拉取镜像"，会让用户去拉一个本来就在的镜像。
 func (e *engine) HelperAvailable(ctx context.Context) error {
-	_, err := e.InspectImage(ctx, DefaultHelperImage)
-	if err == nil {
-		return nil
-	}
-	if errors.Is(err, ErrNotFound) {
-		return helperImageMissing()
-	}
+	_, err := e.helperImageID(ctx)
 	return err
+}
+
+// ResolveHelperImage 返回本地可用辅助镜像的内容 ID（sha256:...）。
+func (e *engine) ResolveHelperImage(ctx context.Context) (string, error) {
+	return e.helperImageID(ctx)
 }
 
 // helperImageID 返回 helper 基础镜像的内容 ID。
 //
-// 缺镜像时报 ErrHelperImageMissing，**绝不自动 pull**：
-// 拉取是有网络副作用且可能拉错版本的操作，不应该由"打开一个卷"触发。
+// 解析顺序（绝不自动 pull）：
+//  1. 若显式配置了 e.helperImage：只检查该镜像，404 时直接报缺镜像，不做静默回退；
+//  2. 未显式配置时：先查 DefaultHelperImage（alpine:3.20）；
+//  3. 若 DefaultHelperImage 返回 404：回退探测当前进程所在容器的镜像（arkade-agent /
+//     arkade-hub 均基于 alpine:3.20 且离线节点 100% 本地存在）；
+//  4. 仍不可得（例如裸机运行且未拉 alpine:3.20）时返回 ErrHelperImageMissing。
 //
-// ============================ 只认 404 ============================
-// inspect 请求失败的形态不止一种：daemon 没起来、套接字权限不对、
-// 引擎内部 5xx、上下文超时……以前一律翻译成"镜像未安装"，
-// 于是真正的故障被包装成一句可执行的错误动作（去拉镜像），
-// 用户照着做完发现还是老样子，反而更难定位。这里只在 404 时下这个结论。
+// 只有 HTTP 404 才判定为"缺镜像"；daemon 不可达、5xx、超时一律原样上抛。
 func (e *engine) helperImageID(ctx context.Context) (string, error) {
+	if configured := strings.TrimSpace(e.helperImage); configured != "" {
+		return e.inspectHelperImageID(ctx, configured)
+	}
+	id, err := e.inspectHelperImageID(ctx, DefaultHelperImage)
+	if err == nil {
+		return id, nil
+	}
+	if !errors.Is(err, ErrHelperImageMissing) {
+		return "", err
+	}
+	// 默认镜像不存在时，仅在当前进程运行于容器内时回退使用自身镜像。
+	if selfID := e.selfContainerImageID(ctx); selfID != "" {
+		return selfID, nil
+	}
+	return "", err
+}
+
+func (e *engine) inspectHelperImageID(ctx context.Context, ref string) (string, error) {
 	var img struct {
 		ID string `json:"Id"`
 	}
-	if err := e.client.getJSON(ctx, pathImageInspect+url.PathEscape(DefaultHelperImage)+"/json", &img); err != nil {
+	if err := e.client.getJSON(ctx, pathImageInspect+url.PathEscape(ref)+"/json", &img); err != nil {
 		if isImageAbsent(err) {
-			return "", helperImageMissing()
+			return "", helperImageMissingFor(ref)
 		}
 		return "", err
 	}
 	if img.ID == "" {
-		// 2xx 却没有 ID：引擎返回的内容不可信，按不可用处理（同样是缺镜像语义）。
-		return "", helperImageMissing()
+		return "", helperImageMissingFor(ref)
 	}
 	return img.ID, nil
 }
 
-// helperImageMissing 构造"本地缺 helper 基础镜像"的错误。
-//
-// 只带镜像名，不带"请先在本机拉取"这类动作文案：动作由 handler 决定，
-// runtime 层不该知道界面怎么措辞（也更不该说"本机"这种有歧义的说法）。
-func helperImageMissing() error {
-	return fmt.Errorf("%w: %s", ErrHelperImageMissing, DefaultHelperImage)
+// inContainerEnv 判断当前进程是否运行在容器内；测试可替换以覆盖回退分支。
+var inContainerEnv = func() bool {
+	for _, marker := range []string{"/.dockerenv", "/run/.containerenv"} {
+		if _, err := os.Stat(marker); err == nil {
+			return true
+		}
+	}
+	return containerIDFromMountinfo() != "" || containerIDFromCgroup() != ""
+}
+
+// selfContainerImageID 尝试读取当前进程所在容器的镜像内容 ID。
+// 仅在确认本进程运行在容器内时探测，避免裸机主机名碰巧与业务容器同名造成误判。
+func (e *engine) selfContainerImageID(ctx context.Context) string {
+	if !inContainerEnv() {
+		return ""
+	}
+	cid, err := e.detectSelfContainerID(ctx)
+	if err != nil || cid == "" {
+		return ""
+	}
+	var raw struct {
+		Image string `json:"Image"`
+	}
+	if err := e.client.getJSON(ctx, pathContainerPrefix+url.PathEscape(cid)+"/json", &raw); err != nil {
+		return ""
+	}
+	return strings.TrimSpace(raw.Image)
+}
+
+// helperImageMissingFor 构造"本地缺 helper 基础镜像"的错误。
+func helperImageMissingFor(ref string) error {
+	if strings.TrimSpace(ref) == "" {
+		ref = DefaultHelperImage
+	}
+	return &helperImageMissingError{Image: ref}
 }
 
 // isImageAbsent 判断一次镜像 inspect 是否因为"本地确实没有这个镜像"而失败。

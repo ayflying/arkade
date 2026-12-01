@@ -39,7 +39,7 @@ func TestConcurrentBeginSameVolumeOneReservation(t *testing.T) {
 }
 func TestExternalCreateWinsBeforeInspectNeverWrites(t *testing.T) {
 	calls := []string{}
-	imp := NewImporter(t.TempDir(), func(ctx context.Context, args ...string) ([]byte, error) {
+	imp := NewImporter(t.TempDir(), funcEngineOf(func(ctx context.Context, args ...string) ([]byte, error) {
 		calls = append(calls, args[0]+" "+args[1])
 		if args[0] == "volume" && args[1] == "create" {
 			return []byte("raced"), nil
@@ -49,7 +49,7 @@ func TestExternalCreateWinsBeforeInspectNeverWrites(t *testing.T) {
 		}
 		t.Fatal("helper ran against external volume")
 		return nil, nil
-	})
+	}))
 	data := []byte("abc")
 	snap, _, err := imp.Begin(t.Context(), "raced", "p", 3, sha(data), "task")
 	if err != nil {

@@ -17,10 +17,10 @@ var volumeRestoreSem = make(chan struct{}, 1)
 // A fresh unguessable owner proves this task created the empty destination.
 func (m *Importer) reserveVolume(ctx context.Context, volume string) error {
 	owner := newExportID()
-	if _, err := m.docker(ctx, "volume", "create", "--label", importOwnerLabel+"="+owner, volume); err != nil {
+	if _, err := m.engine.Output(ctx, "volume", "create", "--label", importOwnerLabel+"="+owner, volume); err != nil {
 		return errors.New("无法创建目标数据卷，已拒绝导入")
 	}
-	out, err := m.docker(ctx, "volume", "inspect", volume)
+	out, err := m.engine.Output(ctx, "volume", "inspect", volume)
 	if err != nil {
 		return errors.New("无法确认目标数据卷归属，已拒绝导入")
 	}

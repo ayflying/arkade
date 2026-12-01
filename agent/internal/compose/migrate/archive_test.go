@@ -64,52 +64,13 @@ func (f *fakeDocker) run(ctx context.Context, args ...string) ([]byte, error) {
 		return nil, f.err
 	}
 
-	// ============================ 必须翻译容器内路径 ============================
-	// 真实的 docker run 里 tar 看到的是**容器内**路径（/backup/volume.tar），
-	// 它由 "-v <宿主目录>:/backup" 映射到宿主机。
-	// 假 docker 若直接按字面路径写文件，会写到 C:\backup\volume.tar，
-	// 于是"归档文件不存在"——测试失败的原因看起来像产品 bug，其实是替身没模拟挂载。
-	//
-	// 因此这里先把 -v 的映射关系解析出来，再把容器内路径翻译回宿主路径。
-	mounts := map[string]string{}
+	// ============================ 归档走 stdout ============================
+	// 真实实现把 tar 写到 stdout、由 Agent 落盘（见 engine.go 的口径）。
+	// 假 docker 因此也只需把 payload 当成 stdout 返回，不再模拟挂载路径。
 	for i := 0; i+1 < len(args); i++ {
-		if args[i] != "-v" {
-			continue
+		if args[i] == "-cf" && args[i+1] == "-" {
+			return f.payload, nil
 		}
-		// ============================ 不能用 Split(":") ============================
-		// Windows 宿主路径本身含冒号（C:\...），一刀切会把
-		// "C:\tmp\x:/backup" 切成三段，宿主路径随之丢失。
-		// 这里从右往左找：最后一段是模式（:ro），倒数第二段才是容器内路径。
-		spec := args[i+1]
-		spec = strings.TrimSuffix(spec, ":ro")
-		spec = strings.TrimSuffix(spec, ":rw")
-		idx := strings.LastIndex(spec, ":/")
-		if idx <= 0 {
-			continue
-		}
-		host, cpath := spec[:idx], spec[idx+1:]
-		mounts[cpath] = host
-	}
-
-	for i := 0; i+1 < len(args); i++ {
-		if args[i] != "-cf" {
-			continue
-		}
-		containerPath := args[i+1]
-		hostPath := containerPath
-		for cpath, hpath := range mounts {
-			if strings.HasPrefix(containerPath, cpath+"/") {
-				hostPath = filepath.Join(hpath, strings.TrimPrefix(containerPath, cpath+"/"))
-				break
-			}
-		}
-		if err := os.MkdirAll(filepath.Dir(hostPath), 0o700); err != nil {
-			return nil, err
-		}
-		if err := os.WriteFile(hostPath, f.payload, 0o600); err != nil {
-			return nil, err
-		}
-		return nil, nil
 	}
 	return nil, nil
 }
@@ -129,7 +90,7 @@ func newTestExporter(t *testing.T, payload []byte) (*VolumeExporter, *fakeDocker
 	if err := os.MkdirAll(root, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	return NewVolumeExporter(root, fd.run), fd
+	return NewVolumeExporter(root, funcEngineOf(fd.run)), fd
 }
 
 // readAllExport 按块把归档完整读出。

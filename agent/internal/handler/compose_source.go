@@ -114,7 +114,7 @@ func translateSourceError(err error) error {
 		//
 		// 文案写"服务器"而不是"本机"：操作者在浏览器里管的是远端机器，
 		// 说"本机"会让人以为要动自己的电脑。
-		img := runtime.DefaultHelperImage
+		img := runtime.MissingHelperImageName(err)
 		return envelope.NewError(envelope.CodeDependencyMissing,
 			"服务器上缺少文件助手镜像 "+img+"，可在「镜像」页拉取，或在该服务器执行 docker pull "+img)
 	case errors.Is(err, runtime.ErrHelperBusy):

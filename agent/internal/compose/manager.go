@@ -14,6 +14,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"arkade/agent/internal/compose/migrate"
 )
 
 // Manager 编排能力入口。
@@ -29,6 +31,8 @@ type Manager struct {
 	// labelSource 用于在 Apply 前探测"这个名字是否已被外部项目占用"。
 	// 为 nil 表示不做该检查（仅测试场景），生产路径一定注入。
 	labelSource containerLabelSource
+	// helperImageResolver 用于解析卷备份与卷迁移所需的本地辅助镜像（支持 HELPER_IMAGE 与本机自回退）。
+	helperImageResolver migrate.HelperImageResolver
 	// applier 是落盘前配置校验的实现，nil 表示走真实校验。
 	//
 	// 只有测试会覆盖它（构造本文件外的实例无法设置未导出字段）。
@@ -50,6 +54,16 @@ type Manager struct {
 // 用 setter 可以让两者解耦，也避免改动 NewManager 的既有调用点。
 func (m *Manager) SetLabelSource(src containerLabelSource) {
 	m.labelSource = src
+}
+
+// SetHelperImageResolver 注入本地辅助镜像解析器，供编排卷备份与迁移共用。
+func (m *Manager) SetHelperImageResolver(fn migrate.HelperImageResolver) {
+	m.helperImageResolver = fn
+}
+
+// HelperImageResolver 返回当前注入的辅助镜像解析器（可能为 nil）。
+func (m *Manager) HelperImageResolver() migrate.HelperImageResolver {
+	return m.helperImageResolver
 }
 
 // NewManager 构造。dockerHost 会显式传给 compose 子进程（见 runner.go 的说明）。

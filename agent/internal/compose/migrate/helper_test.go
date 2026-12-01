@@ -3,29 +3,30 @@ package migrate
 import (
 	"context"
 	"errors"
+	"io"
 	"strings"
 	"testing"
 	"time"
 )
 
 func TestHelperCleanupFailureIsReturned(t *testing.T) {
-	_, err := runArchiveHelper(t.Context(), func(ctx context.Context, args ...string) ([]byte, error) {
+	err := runArchiveHelper(t.Context(), funcEngineOf(func(ctx context.Context, args ...string) ([]byte, error) {
 		if args[0] == "run" {
 			return nil, context.Canceled
 		}
 		return nil, errors.New("daemon unavailable")
-	}, "alpine", "true")
+	}), nil, io.Discard, "alpine", "true")
 	if !errors.Is(err, ErrHelperCleanup) {
 		t.Fatalf("cleanup failure hidden %v", err)
 	}
 }
 func TestHelperAlreadyAutoRemovedIsSafe(t *testing.T) {
-	_, err := runArchiveHelper(t.Context(), func(ctx context.Context, args ...string) ([]byte, error) {
+	err := runArchiveHelper(t.Context(), funcEngineOf(func(ctx context.Context, args ...string) ([]byte, error) {
 		if args[0] == "inspect" {
 			return nil, errors.New("gone")
 		}
 		return nil, nil
-	}, "alpine", "true")
+	}), nil, io.Discard, "alpine", "true")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,10 +34,10 @@ func TestHelperAlreadyAutoRemovedIsSafe(t *testing.T) {
 func TestCanceledCommitWaitingForGlobalSlotNeverCreates(t *testing.T) {
 	volumeRestoreSem <- struct{}{}
 	defer func() { <-volumeRestoreSem }()
-	imp := NewImporter(t.TempDir(), func(context.Context, ...string) ([]byte, error) {
+	imp := NewImporter(t.TempDir(), funcEngineOf(func(context.Context, ...string) ([]byte, error) {
 		t.Error("canceled waiting commit executed engine")
 		return nil, nil
-	})
+	}))
 	data := []byte("abc")
 	snap, _, err := imp.Begin(t.Context(), "new", "p", 3, sha(data), "waiting")
 	if err != nil {
@@ -78,10 +79,10 @@ func TestCanceledCommitWaitingForGlobalSlotNeverCreates(t *testing.T) {
 func TestCommitRequestCancellationReleasesVolumeReservation(t *testing.T) {
 	volumeRestoreSem <- struct{}{}
 	defer func() { <-volumeRestoreSem }()
-	imp := NewImporter(t.TempDir(), func(context.Context, ...string) ([]byte, error) {
+	imp := NewImporter(t.TempDir(), funcEngineOf(func(context.Context, ...string) ([]byte, error) {
 		t.Error("canceled request executed engine")
 		return nil, nil
-	})
+	}))
 	data := []byte("abc")
 	snap, _, err := imp.Begin(t.Context(), "new", "p", 3, sha(data), "request")
 	if err != nil {
@@ -100,7 +101,7 @@ func TestCommitRequestCancellationReleasesVolumeReservation(t *testing.T) {
 }
 
 func TestHelperNeverDeletesWrongOwner(t *testing.T) {
-	_, err := runArchiveHelper(t.Context(), func(ctx context.Context, args ...string) ([]byte, error) {
+	err := runArchiveHelper(t.Context(), funcEngineOf(func(ctx context.Context, args ...string) ([]byte, error) {
 		if args[0] == "inspect" {
 			return []byte("other"), nil
 		}
@@ -111,7 +112,7 @@ func TestHelperNeverDeletesWrongOwner(t *testing.T) {
 			t.Fatal("helper has network")
 		}
 		return nil, nil
-	}, "alpine", "true")
+	}), nil, io.Discard, "alpine", "true")
 	if !errors.Is(err, ErrHelperCleanup) {
 		t.Fatal(err)
 	}

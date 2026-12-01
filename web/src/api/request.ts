@@ -66,14 +66,16 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   let response: Response
   try {
     response = await fetch(url, {
+      ...init,
       // Cookie 认证：必须带凭证，否则 401
       credentials: 'include',
       headers: {
         Accept: 'application/json',
+        // 非简单自定义请求头：配合后端 Sec-Fetch-Site 组成跨站 CSRF 防线，不依赖反代协议头
+        'X-Arkade-Request': '1',
         ...(init.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
         ...init.headers
-      },
-      ...init
+      }
     })
   } catch (cause) {
     // fetch 只有在网络层失败时才 reject（DNS、连接被拒、被 abort 打断）

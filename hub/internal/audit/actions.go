@@ -109,6 +109,21 @@ const (
 	ActionGroupCreate = "group.create"
 	ActionGroupUpdate = "group.update"
 	ActionGroupDelete = "group.delete"
+
+	// 监控
+	// ActionMonitorUpdate 是"修改监控渠道配置"。
+	//
+	// ============================ 为什么必须留痕 ============================
+	// 监控配置里含有告警接收人的手机号/邮箱与第三方渠道密钥。
+	// 谁在什么时候把告警改到了别处，是安全事件里首先要回答的问题；
+	// 而这类改动没有任何可见的业务反应，不写审计就完全查不到。
+	// **配置正文绝不进审计**：detail 只记路由，请求体里的密钥一律不落库。
+	ActionMonitorUpdate = "monitor.update"
+	// ActionMonitorTest 是"发送一条测试告警"。
+	//
+	// 与 update 分开：它不改配置，但会**真的向配置里的接收人发消息**。
+	// 用户收到莫名其妙的测试消息时，审计要能指出是谁触发的。
+	ActionMonitorTest = "monitor.test"
 )
 
 // 结果取值。
@@ -170,6 +185,9 @@ var labels = map[string]string{
 	ActionGroupCreate: "创建用户组",
 	ActionGroupUpdate: "修改用户组",
 	ActionGroupDelete: "删除用户组",
+
+	ActionMonitorUpdate: "修改监控配置",
+	ActionMonitorTest:   "发送测试告警",
 }
 
 // ActionLabel 返回动作的中文名。

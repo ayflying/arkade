@@ -40,6 +40,16 @@ const (
 	heartbeatTimeout = 60 * time.Second
 )
 
+// WebSocket 保护阈值（与 Agent 侧 agent/internal/link/session.go 保持对齐）。
+// 声明为 var 便于单元测试在不分配大内存或长时间等待的前提下验证断连行为。
+var (
+	// maxFrameReadBytes 限制单条入站 WebSocket 消息大小（8 MiB，预留 4 MiB 卷文件 base64 与信封冗余），
+	// 防止异常或恶意超大帧打爆 Hub 内存（OOM）。
+	maxFrameReadBytes int64 = 8 << 20
+	// writeWait 限制单条出站消息写超时，防止半开 TCP 连接永久阻塞 writeLoop。
+	writeWait = 10 * time.Second
+)
+
 // slowMethodTimeouts 为耗时明显长于普通操作的方法单独放宽超时。
 //
 // 为什么必须区分：docker compose pull / up / rebuild 会联网拉镜像、下载层、

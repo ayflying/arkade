@@ -9,11 +9,12 @@ import (
 
 // LocalConfig 配置 Hub 进程内的本机执行端，不经过网络 Agent 凭据认证。
 type LocalConfig struct {
-	Enabled    bool   `toml:"enabled"`
-	DataDir    string `toml:"data_dir"`
-	Runtime    string `toml:"runtime"`
-	Endpoint   string `toml:"endpoint"`
-	ComposeBin string `toml:"compose_bin"`
+	Enabled     bool   `toml:"enabled"`
+	DataDir     string `toml:"data_dir"`
+	Runtime     string `toml:"runtime"`
+	Endpoint    string `toml:"endpoint"`
+	ComposeBin  string `toml:"compose_bin"`
+	HelperImage string `toml:"helper_image"`
 }
 
 func defaultLocal() LocalConfig {
@@ -54,13 +55,20 @@ func applyLocalEnv(cfg *Config) {
 		}
 	}
 	for key, dest := range map[string]*string{
-		"LOCAL_DATA_DIR":    &cfg.Local.DataDir,
-		"LOCAL_RUNTIME":     &cfg.Local.Runtime,
-		"LOCAL_ENDPOINT":    &cfg.Local.Endpoint,
-		"LOCAL_COMPOSE_BIN": &cfg.Local.ComposeBin,
+		"LOCAL_DATA_DIR":     &cfg.Local.DataDir,
+		"LOCAL_RUNTIME":      &cfg.Local.Runtime,
+		"LOCAL_ENDPOINT":     &cfg.Local.Endpoint,
+		"LOCAL_COMPOSE_BIN":  &cfg.Local.ComposeBin,
+		"LOCAL_HELPER_IMAGE": &cfg.Local.HelperImage,
 	} {
 		if v, ok := os.LookupEnv(key); ok {
 			*dest = v
+		}
+	}
+	// 未单独设置 LOCAL_HELPER_IMAGE 时兼容通用的 HELPER_IMAGE 环境变量。
+	if strings.TrimSpace(cfg.Local.HelperImage) == "" {
+		if v, ok := os.LookupEnv("HELPER_IMAGE"); ok {
+			cfg.Local.HelperImage = strings.TrimSpace(v)
 		}
 	}
 }
