@@ -104,10 +104,14 @@ const (
 	MethodComposeRestart = "compose.restart" // 重启容器
 	MethodComposePull    = "compose.pull"    // 拉取镜像（对应"更新镜像"）
 	MethodComposeRebuild = "compose.rebuild" // 强制重建（pull + up --force-recreate）
-	MethodComposeRemove  = "compose.remove"  // 删除编排：down -v + 删除本机文件
-	MethodComposeBackup  = "compose.backup"  // 备份编排文件与关联数据卷清单
-	MethodComposeLogs    = "compose.logs"    // 查看某个服务的日志
-	MethodComposePS      = "compose.ps"      // 查看该编排下的容器状态
+	MethodComposeRemove        = "compose.remove"         // 删除编排：down -v + 删除本机文件
+	MethodComposeBackup        = "compose.backup"         // 备份编排文件与关联数据卷清单
+	MethodComposeBackupList    = "compose.backup.list"    // 列出编排在 Agent 本机的历史备份
+	MethodComposeBackupDelete  = "compose.backup.delete"  // 删除指定历史备份
+	MethodComposeBackupRestore = "compose.backup.restore" // 从历史备份恢复编排配置与可选数据卷
+	MethodComposeBackupArchive = "compose.backup.archive" // 分片读取历史备份的 tar.gz 归档供 Hub 流式下载
+	MethodComposeLogs          = "compose.logs"           // 查看某个服务的日志
+	MethodComposePS            = "compose.ps"             // 查看该编排下的容器状态
 
 	// 外部编排的显式纳管（用户主动导入）。
 	//
@@ -226,10 +230,14 @@ const (
 	LocalMethodComposeRestart = MethodComposeRestart
 	LocalMethodComposePull    = MethodComposePull
 	LocalMethodComposeRebuild = MethodComposeRebuild
-	LocalMethodComposeRemove  = MethodComposeRemove
-	LocalMethodComposeBackup  = MethodComposeBackup
-	LocalMethodComposeLogs    = MethodComposeLogs
-	LocalMethodComposePS      = MethodComposePS
+	LocalMethodComposeRemove        = MethodComposeRemove
+	LocalMethodComposeBackup        = MethodComposeBackup
+	LocalMethodComposeBackupList    = MethodComposeBackupList
+	LocalMethodComposeBackupDelete  = MethodComposeBackupDelete
+	LocalMethodComposeBackupRestore = MethodComposeBackupRestore
+	LocalMethodComposeBackupArchive = MethodComposeBackupArchive
+	LocalMethodComposeLogs          = MethodComposeLogs
+	LocalMethodComposePS            = MethodComposePS
 
 	LocalMethodComposePreview = MethodComposePreview
 	LocalMethodComposeAdopt   = MethodComposeAdopt

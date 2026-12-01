@@ -330,6 +330,10 @@ func registerAll(reg *Registry, rt runtime.Runtime, composeMgr *compose.Manager,
 	reg.Register(envelope.MethodComposeRebuild, newComposeRebuildHandler(composeMgr))
 	reg.Register(envelope.MethodComposeRemove, newComposeRemoveHandler(composeMgr))
 	reg.Register(envelope.MethodComposeBackup, newComposeBackupHandler(composeMgr))
+	reg.Register(envelope.MethodComposeBackupList, newComposeBackupListHandler(composeMgr))
+	reg.Register(envelope.MethodComposeBackupDelete, newComposeBackupDeleteHandler(composeMgr))
+	reg.Register(envelope.MethodComposeBackupRestore, newComposeBackupRestoreHandler(composeMgr))
+	reg.Register(envelope.MethodComposeBackupArchive, newComposeBackupArchiveHandler(composeMgr))
 	reg.Register(envelope.MethodComposeLogs, newComposeLogsHandler(composeMgr))
 	reg.Register(envelope.MethodComposePS, newComposePSHandler(composeMgr))
 	// 外部编排的显式纳管：preview 只读、adopt 只落盘（绝不 up/down）。

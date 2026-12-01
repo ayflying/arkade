@@ -5,6 +5,7 @@ import { NAlert, NButton, NSpin, NTabPane, NTabs, NTag } from 'naive-ui'
 import PageHeader from '@/components/common/PageHeader.vue'
 import StackContainersTable from '@/components/stack/StackContainersTable.vue'
 import StackContainerLogs from '@/components/stack/StackContainerLogs.vue'
+import StackBackupsPanel from '@/components/stack/StackBackupsPanel.vue'
 import ManagedStackConfigPanel from '@/components/stack/ManagedStackConfigPanel.vue'
 import ExternalStackConfigSection from '@/components/stack/ExternalStackConfigSection.vue'
 import ManagedStackActions from '@/components/stack/ManagedStackActions.vue'
@@ -81,6 +82,9 @@ function back() { void router.push({ name: 'agent-stacks', params: { id: agentId
           </n-tab-pane>
           <n-tab-pane name="logs" tab="日志">
             <stack-container-logs v-if="activeTab === 'logs'" :key="projectKey" :agent-id="agentId ?? ''" :containers="detail.containers.value" :online="isOnline" />
+          </n-tab-pane>
+          <n-tab-pane v-if="managed" name="backups" tab="备份管理">
+            <stack-backups-panel v-if="activeTab === 'backups'" :key="projectKey" :agent-id="agentId ?? ''" :stack-name="stackName" :online="isOnline" @changed="detail.load" />
           </n-tab-pane>
         </n-tabs>
       </section>

@@ -39,21 +39,22 @@ type projectVolume struct {
 
 // backupVolumes 复用 migrate.ArchiveVolumeToFile 将项目的所有命名卷流式打包到 destDir。
 //
-// 返回值 explicit 是"因改用 label 过滤才被发现"的显式命名卷。
-func (m *Manager) backupVolumes(ctx context.Context, project, destDir string) (backedUp []string, explicit []string, err error) {
+// 返回值 explicit 是"因改用 label 过滤才被发现"的显式命名卷；
+// archives 记录「真实卷名 → 归档文件名」，写入 backup.json 供恢复时精确映射。
+func (m *Manager) backupVolumes(ctx context.Context, project, destDir string) (backedUp []string, explicit []string, archives map[string]string, err error) {
 	vols, err := m.listProjectVolumesDetailed(ctx, project)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	if len(vols) == 0 {
-		return nil, nil, nil
+		return nil, nil, nil, nil
 	}
 
 	helperImage := ""
 	if m.helperImageResolver != nil {
 		img, ierr := m.helperImageResolver(ctx)
 		if ierr != nil {
-			return nil, nil, ierr
+			return nil, nil, nil, ierr
 		}
 		helperImage = img
 	}
@@ -61,6 +62,7 @@ func (m *Manager) backupVolumes(ctx context.Context, project, destDir string) (b
 	engine := m.MigrationEngine()
 	prefix := project + "_"
 	var done, ext, failed []string
+	archives = make(map[string]string, len(vols))
 	ob := observerFrom(ctx)
 	for _, v := range vols {
 		tarName := "volume-" + sanitizeFileName(v.Name) + ".tar"
@@ -84,14 +86,15 @@ func (m *Manager) backupVolumes(ctx context.Context, project, destDir string) (b
 		}
 		ob.stage("已备份卷: "+v.Name, nil)
 		done = append(done, v.Name)
+		archives[v.Name] = tarName
 		if !strings.HasPrefix(v.Name, prefix) {
 			ext = append(ext, v.Name)
 		}
 	}
 	if len(failed) > 0 {
-		return done, ext, fmt.Errorf("部分卷备份失败: %s", strings.Join(failed, "; "))
+		return done, ext, archives, fmt.Errorf("部分卷备份失败: %s", strings.Join(failed, "; "))
 	}
-	return done, ext, nil
+	return done, ext, archives, nil
 }
 
 // listProjectVolumes 列出属于某编排项目的卷。

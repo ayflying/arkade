@@ -63,8 +63,10 @@ var slowMethodTimeouts = map[string]time.Duration{
 	envelope.MethodComposePull:    11 * time.Minute,
 	envelope.MethodComposeRebuild: 12 * time.Minute,
 	envelope.MethodComposeDown:    2 * time.Minute,
-	envelope.MethodComposeRemove:  2 * time.Minute,
-	envelope.MethodComposeBackup:  5 * time.Minute,
+	envelope.MethodComposeRemove:        2 * time.Minute,
+	envelope.MethodComposeBackup:        5 * time.Minute,
+	envelope.MethodComposeBackupRestore: 10 * time.Minute,
+	envelope.MethodComposeBackupArchive: 2 * time.Minute,
 	// 导入预检可能包含Compose解析，须等待Agent短超时返回，而非默认15秒先超时。
 	envelope.MethodComposePreview: 1 * time.Minute,
 	envelope.MethodComposeAdopt:   2 * time.Minute,

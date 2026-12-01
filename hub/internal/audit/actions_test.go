@@ -22,7 +22,7 @@ func TestAllActionsHaveLabels(t *testing.T) {
 		ActionContainerRecreate, ActionContainerExec,
 		ActionStackCreate, ActionStackUpdate, ActionStackDelete, ActionStackAction,
 		ActionStackDraft, ActionStackPreview, ActionStackAdopt, ActionStackRetryAdopt,
-		ActionStackCopyConfig, ActionStackMigrate,
+		ActionStackCopyConfig, ActionStackMigrate, ActionStackBackupRestore, ActionStackBackupDelete,
 		ActionImagePull, ActionImageExport, ActionImageImport, ActionImageMigrate, ActionImageCancel,
 		ActionImageRemove, ActionNetworkRemove, ActionVolumeRemove, ActionVolumeFiles,
 		ActionAgentUpdate, ActionAgentDelete, ActionAgentDisable, ActionAgentEnable,

@@ -42,9 +42,13 @@ type Manager struct {
 	// locks 是按项目名的互斥锁，保证同一项目上的操作串行。
 	//
 	// 覆盖范围：Apply/Adopt（校验 + 落盘 + up 全程）、
-	// Down/Stop/Restart/Pull/Rebuild/Remove，以及读侧的 List/Status/Preview。
+	// Down/Stop/Restart/Pull/Rebuild/Remove/BackupRestore，以及读侧的 List/Status/Preview。
 	// 边界与理由见 lock.go——只保证**进程内**互斥，不保证跨进程。
 	locks projectLocks
+	// 以下未导出钩子仅用于单元测试替换外部引擎交互，生产代码不设置。
+	migrationEngineOverride migrate.Engine
+	runningCountOverride    func(ctx context.Context, name string) (int, error)
+	stopOverride            func(ctx context.Context, name string) error
 }
 
 // SetLabelSource 注入引擎标签探测源。

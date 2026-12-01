@@ -111,5 +111,8 @@ func (w workspaceMigrationImporter) Commit(name, config, env string) error {
 // 返回实现 migrate.Engine 的执行器：短命令走 Output，卷归档走 Stream
 // （stdio 直通，不依赖宿主机路径，见 migrate/engine.go 的说明）。
 func (m *Manager) MigrationEngine() migrate.Engine {
+	if m.migrationEngineOverride != nil {
+		return m.migrationEngineOverride
+	}
 	return migrate.NewExecEngine(m.runner.binary(), m.runner.environ())
 }

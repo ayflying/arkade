@@ -38,6 +38,9 @@ const backupTimestampLayout = "20060102-150405"
 // backupManifestFile 是备份说明文件名。
 const backupManifestFile = "manifest.txt"
 
+// backupMetaFile 是结构化备份元数据文件名（供列表/恢复/下载读取）。
+const backupMetaFile = "backup.json"
+
 // BackupResult 是备份结果。
 type BackupResult struct {
 	Name      string
@@ -114,7 +117,10 @@ func (m *Manager) Backup(ctx context.Context, name string, includeVolumes bool) 
 	}
 
 	now := time.Now().UTC()
-	dest := filepath.Join(m.ws.backupsDir(), n, now.Format(backupTimestampLayout))
+	backupID, dest, err := m.allocateBackupDir(n, now)
+	if err != nil {
+		return BackupResult{}, fmt.Errorf("创建备份目录失败: %w", err)
+	}
 
 	// ============================ 阶段上报 ============================
 	// 备份没有"一条贯穿全程的命令"，因此每个阶段都如实上报。
@@ -123,13 +129,10 @@ func (m *Manager) Backup(ctx context.Context, name string, includeVolumes bool) 
 	ob := observerFrom(ctx)
 	ob.stage("创建备份目录", nil)
 
-	if err := os.MkdirAll(dest, 0o755); err != nil {
-		return BackupResult{}, fmt.Errorf("创建备份目录失败: %w", err)
-	}
-
 	manifest := make([]string, 0, 8)
 	manifest = append(manifest,
 		fmt.Sprintf("编排项目: %s", n),
+		fmt.Sprintf("备份标识: %s", backupID),
 		fmt.Sprintf("备份时间: %s", now.Format(time.RFC3339)),
 		fmt.Sprintf("来源目录: %s", projectDir),
 	)
@@ -147,14 +150,25 @@ func (m *Manager) Backup(ctx context.Context, name string, includeVolumes bool) 
 	ob.stage(fmt.Sprintf("已复制 %d 个编排文件", len(copied)), nil)
 	manifest = append(manifest, "已复制文件: "+strings.Join(copied, ", "))
 
+	// 计算本次备份的编排内容哈希与 .env 标记，写入 backup.json 便于恢复后与 Hub 对账。
+	cfgRaw, _ := os.ReadFile(filepath.Join(dest, composeFileName))
+	envRaw, envErr := os.ReadFile(filepath.Join(dest, envFileName))
+	hasEnv := envErr == nil && len(envRaw) > 0
+	cfgHash := ""
+	if len(cfgRaw) > 0 {
+		cfgHash = HashProject(string(cfgRaw), string(envRaw))
+	}
+
 	// volumeFailed 标记卷备份是否部分/全部失败。
 	volumeFailed := false
 	var backedUp, explicitVols []string
+	var volArchives map[string]string
 	if includeVolumes {
 		ob.stage("枚举项目数据卷", nil)
-		vols, ext, verr := m.backupVolumes(ctx, n, dest)
+		vols, ext, archives, verr := m.backupVolumes(ctx, n, dest)
 		backedUp = vols
 		explicitVols = ext
+		volArchives = archives
 		if verr != nil {
 			// 卷备份失败不回滚：编排文件已经安全备份了。
 			volumeFailed = true
@@ -202,9 +216,30 @@ func (m *Manager) Backup(ctx context.Context, name string, includeVolumes bool) 
 		return BackupResult{}, fmt.Errorf("写入备份说明失败: %w", err)
 	}
 
+	// 写入结构化元数据供备份列表/恢复/下载使用；写入失败不回滚已完成的备份目录，
+	// 读侧对缺失 backup.json 的旧目录同样有兼容兜底。
+	_ = writeBackupMeta(dest, backupMeta{
+		ID:             backupID,
+		Name:           n,
+		CreatedAt:      now.Unix(),
+		Files:          copied,
+		Volumes:        backedUp,
+		VolumeArchives: volArchives,
+		HasEnv:         hasEnv,
+		ConfigHash:     cfgHash,
+		VolumeFailed:   volumeFailed,
+	})
+
 	files, size, err := collectFiles(dest)
 	if err != nil {
 		return BackupResult{}, err
+	}
+
+	// 自动按保留数清理最旧备份，防止磁盘被历史备份持续撑满。
+	if keep := backupMaxKeep(); keep > 0 {
+		if pruned, perr := m.PruneBackups(n, keep); perr == nil && pruned > 0 {
+			ob.stage(fmt.Sprintf("已按保留策略清理 %d 份过期备份", pruned), nil)
+		}
 	}
 
 	res := BackupResult{
