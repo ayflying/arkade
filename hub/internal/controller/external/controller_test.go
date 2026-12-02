@@ -1,7 +1,6 @@
 package external
 
 import (
-	"arkade/hub/internal/testdb"
 	"context"
 	"encoding/json"
 	"errors"
@@ -18,6 +17,7 @@ import (
 	"arkade/hub/internal/httpwire"
 	compose "arkade/hub/internal/service/compose"
 	"arkade/hub/internal/store"
+	"arkade/hub/internal/storetest"
 	"arkade/hub/internal/user"
 	"arkade/protocol/envelope"
 	"github.com/gogf/gf/v2/net/ghttp"
@@ -64,11 +64,7 @@ func (o *fakeOps) ComposeAdopt(_ context.Context, _ string, p envelope.ComposeAd
 
 func setup(t *testing.T) (*Controller, *store.DB, *fakeOps, *sessionStub) {
 	t.Helper()
-	db, err := store.Open(context.Background(), testdb.New(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
+	db, _ := storetest.Open(t)
 	if err := db.UpsertAgent(context.Background(), store.AgentRecord{ID: "agent", Name: "agent", Labels: map[string]string{}}); err != nil {
 		t.Fatal(err)
 	}

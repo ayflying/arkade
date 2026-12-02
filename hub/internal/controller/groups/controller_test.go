@@ -1,7 +1,6 @@
 package groups
 
 import (
-	"arkade/hub/internal/testdb"
 	"context"
 	"encoding/json"
 	"errors"
@@ -14,6 +13,7 @@ import (
 	api "arkade/hub/api/groups/v1"
 	"arkade/hub/internal/controller"
 	"arkade/hub/internal/store"
+	"arkade/hub/internal/storetest"
 	"arkade/hub/internal/user"
 )
 
@@ -29,11 +29,7 @@ func (*sessionStub) ClearCookie(context.Context)                     {}
 
 func setup(t *testing.T) (*Controller, *store.DB, *sessionStub) {
 	t.Helper()
-	db, err := store.Open(context.Background(), testdb.New(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
+	db, _ := storetest.Open(t)
 	session := &sessionStub{current: user.User{Username: "admin", Role: user.RoleAdmin}, ok: true}
 	return New(db, session, slog.New(slog.NewTextHandler(io.Discard, nil))), db, session
 }

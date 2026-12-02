@@ -7,7 +7,7 @@ import (
 	"arkade/hub/internal/httpwire"
 	comp "arkade/hub/internal/service/compose"
 	"arkade/hub/internal/store"
-	"arkade/hub/internal/testdb"
+	"arkade/hub/internal/storetest"
 	"arkade/hub/internal/user"
 	"context"
 	"encoding/json"
@@ -29,11 +29,7 @@ func (*sessionStub) SetCookie(context.Context, string, time.Time)    {}
 func (*sessionStub) ClearCookie(context.Context)                     {}
 func setup(t *testing.T) (*Controller, *store.DB, *sessionStub) {
 	t.Helper()
-	db, e := store.Open(context.Background(), testdb.New(t))
-	if e != nil {
-		t.Fatal(e)
-	}
-	t.Cleanup(func() { _ = db.Close() })
+	db, _ := storetest.Open(t)
 	if e := db.UpsertAgent(context.Background(), store.AgentRecord{ID: "agent", Name: "agent", Labels: map[string]string{}}); e != nil {
 		t.Fatal(e)
 	}

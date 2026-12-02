@@ -5,7 +5,7 @@ import (
 	"arkade/hub/internal/agentlink"
 	"arkade/hub/internal/controller"
 	"arkade/hub/internal/store"
-	"arkade/hub/internal/testdb"
+	"arkade/hub/internal/storetest"
 	"arkade/hub/internal/user"
 	"arkade/protocol/envelope"
 	"context"
@@ -27,11 +27,7 @@ func (*sessionStub) SetCookie(context.Context, string, time.Time)    {}
 func (*sessionStub) ClearCookie(context.Context)                     {}
 func setup(t *testing.T) (*Controller, *store.DB, *sessionStub) {
 	t.Helper()
-	db, err := store.Open(t.Context(), testdb.New(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
+	db, _ := storetest.Open(t)
 	s := &sessionStub{actor: user.User{ID: "admin", Username: "admin", Role: user.RoleAdmin}, ok: true}
 	return New(Deps{DB: db, Registry: agentlink.NewRegistry(), Guard: agentlink.NewEnrollmentGuard(), Session: s, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}), db, s
 }

@@ -6,7 +6,6 @@ package httpx
 // 而不是断言内部函数返回值——接口契约才是前端真正依赖的东西。
 
 import (
-	"arkade/hub/internal/testdb"
 	"context"
 	"encoding/json"
 	"io"
@@ -14,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -23,8 +23,26 @@ import (
 	registrysvc "arkade/hub/internal/service/registry"
 	"arkade/hub/internal/stackmigrate"
 	"arkade/hub/internal/store"
+	"arkade/hub/internal/storetest"
 	"arkade/hub/internal/user"
 )
+
+var (
+	cachedTestAdminHashOnce sync.Once
+	cachedTestAdminHash     string
+	cachedTestAdminHashErr  error
+)
+
+func testAdminPasswordHash(t *testing.T) string {
+	t.Helper()
+	cachedTestAdminHashOnce.Do(func() {
+		cachedTestAdminHash, cachedTestAdminHashErr = user.HashPassword("TestPass123!")
+	})
+	if cachedTestAdminHashErr != nil {
+		t.Fatalf("生成密码哈希失败: %v", cachedTestAdminHashErr)
+	}
+	return cachedTestAdminHash
+}
 
 // testEnv 是测试用的完整 Hub 环境。
 type testEnv struct {
@@ -79,19 +97,10 @@ func newTestEnv(t *testing.T) *testEnv {
 func newTestEnvWithLogger(t *testing.T, log *slog.Logger) *testEnv {
 	t.Helper()
 
-	dsn := testdb.New(t)
+	db, _ := storetest.Open(t)
 
-	db, err := store.Open(newTestContext(), dsn)
-	if err != nil {
-		t.Fatalf("打开测试数据库失败: %v", err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-
-	// 创建测试管理员。
-	hash, err := user.HashPassword("TestPass123!")
-	if err != nil {
-		t.Fatalf("生成密码哈希失败: %v", err)
-	}
+	// 创建测试管理员（复用进程内已算好的固定测试密码哈希，避免每条 HTTP 测试重复执行 bcrypt）。
+	hash := testAdminPasswordHash(t)
 	now := time.Now().UTC()
 	if err := db.CreateUser(newTestContext(), user.User{
 		ID:           "u-test",

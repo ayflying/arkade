@@ -7,6 +7,7 @@ package store
 // 这些性质一旦破坏，上层所有接口都会跟着错，但表现会分散在很多用例里。
 
 import (
+	"arkade/hub/internal/dbmigrate"
 	"arkade/hub/internal/testdb"
 	"context"
 	"errors"
@@ -16,10 +17,18 @@ import (
 	"arkade/hub/internal/user"
 )
 
-// newTestDB 打开一个临时库。
+// newTestDB 从预迁移模板库快速克隆一个独立临时库，避免每条单测重复执行全套 SQL 迁移。
 func newTestDB(t *testing.T) *DB {
 	t.Helper()
-	db, err := Open(context.Background(), testdb.New(t))
+	fp, err := dbmigrate.Fingerprint()
+	if err != nil {
+		t.Fatalf("计算迁移指纹失败: %v", err)
+	}
+	dsn := testdb.NewFromTemplate(t, fp, func(ctx context.Context, tmplDSN string) error {
+		_, merr := dbmigrate.Run(ctx, tmplDSN)
+		return merr
+	})
+	db, err := OpenPreMigrated(context.Background(), dsn)
 	if err != nil {
 		t.Fatalf("打开测试数据库失败: %v", err)
 	}

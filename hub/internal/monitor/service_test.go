@@ -2,8 +2,7 @@ package monitor
 
 import (
 	"arkade/hub/internal/notify"
-	"arkade/hub/internal/store"
-	"arkade/hub/internal/testdb"
+	"arkade/hub/internal/storetest"
 	"context"
 	"encoding/json"
 	"strings"
@@ -18,11 +17,7 @@ func (s *testSender) Send(_ context.Context, _ notify.ChannelConfig, _ notify.Me
 }
 func TestServiceEncryptedConfigCASAndTest(t *testing.T) {
 	ctx := context.Background()
-	db, err := store.Open(ctx, testdb.New(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
+	db, _ := storetest.Open(t)
 	sender := &testSender{}
 	key := []byte(strings.Repeat("k", 32))
 	s, err := NewService(db, key, sender)

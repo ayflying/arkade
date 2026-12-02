@@ -31,9 +31,7 @@ jobs:
           POSTGRES_USER: arkade_test
           POSTGRES_PASSWORD: arkade_ci_test_only
           POSTGRES_DB: postgres
-        # 临时测试库挂内存盘，消除高频 CREATE DATABASE checkpoint 的磁盘 fsync 延迟。
         options: >-
-          --tmpfs /var/lib/postgresql/data:rw,size=1g
           --health-cmd "pg_isready -U arkade_test -d postgres"
           --health-interval 2s --health-timeout 3s --health-retries 15
     env:

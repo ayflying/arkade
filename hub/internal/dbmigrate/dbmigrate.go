@@ -95,6 +95,24 @@ func LatestVersion() (int, error) {
 	return files[len(files)-1].version, nil
 }
 
+// Fingerprint 返回全部内嵌迁移脚本的确定性指纹（形如 v12_a1b2c3d4e5f6），
+// 供测试模板库按迁移集合自动失效与复用，避免任何迁移改动命中旧模板。
+func Fingerprint() (string, error) {
+	files, err := scripts()
+	if err != nil {
+		return "", err
+	}
+	h := sha256.New()
+	for _, f := range files {
+		_, _ = io.WriteString(h, f.name)
+		_, _ = io.WriteString(h, ":")
+		_, _ = io.WriteString(h, f.checksum)
+		_, _ = io.WriteString(h, "\n")
+	}
+	sum := hex.EncodeToString(h.Sum(nil))
+	return "v" + strconv.Itoa(files[len(files)-1].version) + "_" + sum[:12], nil
+}
+
 // Run accepts a lib/pq PostgreSQL URL or keyword DSN. The migration role needs
 // CREATE on its database (for transactional schema verification), and owns public
 // application objects. All application objects live in public, regardless of DSN
@@ -216,11 +234,15 @@ func Run(ctx context.Context, dsn string) (*Result, error) {
 			result.Applied++
 		}
 	}
-	if err = verifySchema(ctx, conn, files, result.ToVersion); err != nil {
-		return result, err
-	}
-	if err = verifyRecorded(ctx, conn, files, result.ToVersion); err != nil {
-		return result, err
+	// 已存在的库在前置阶段（第 172~177 行）已完成完整 schema 与 checksum 校验；
+	// 当本次未应用任何新迁移时直接返回，避免重复回放整套 DDL。
+	if !exists || result.Applied > 0 {
+		if err = verifySchema(ctx, conn, files, result.ToVersion); err != nil {
+			return result, err
+		}
+		if err = verifyRecorded(ctx, conn, files, result.ToVersion); err != nil {
+			return result, err
+		}
 	}
 	return result, nil
 }

@@ -48,6 +48,41 @@ func Open(ctx context.Context, dsn string) (*DB, error) {
 	return db, nil
 }
 
+// OpenPreMigrated 打开已由同版本迁移模板克隆出的 PostgreSQL 库，仅校验版本表已达最新版本，
+// 若未达标则自动退回完整 Open 流程；专用于加速非迁移类单元测试，不绕过任何业务约束。
+func OpenPreMigrated(ctx context.Context, dsn string) (*DB, error) {
+	latest, err := dbmigrate.LatestVersion()
+	if err != nil {
+		return nil, err
+	}
+	inst, err := openGDB(dsn)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := masterOf(inst)
+	if err != nil {
+		closeGDB(inst)
+		return nil, err
+	}
+	var ver int
+	var dirty bool
+	qErr := raw.QueryRowContext(ctx, "SELECT version, dirty FROM public."+dbmigrate.MigrationsTable+" LIMIT 1").Scan(&ver, &dirty)
+	if qErr != nil || dirty || ver != latest {
+		closeGDB(inst)
+		return Open(ctx, dsn)
+	}
+	db := &DB{gdb: inst}
+	if err = warmTableMetadata(ctx, db); err != nil {
+		closeGDB(inst)
+		return nil, err
+	}
+	if err = db.clampAuditRetention(ctx); err != nil {
+		closeGDB(inst)
+		return nil, err
+	}
+	return db, nil
+}
+
 // DB owns the ORM pool and background lifecycle.
 type DB struct {
 	gdb       gdb.DB
