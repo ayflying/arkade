@@ -55,6 +55,13 @@ const (
 	// 一次性语义的代价必须说清楚：cd / export 不跨命令保留，
 	// 需要多条语句时用 `sh -c 'a && b'` 形式串联。
 	MethodContainerExec = "container.exec"
+	// MethodContainerTerminalOpen 在容器内启动交互式 PTY 并由 Agent 发起独立流式 WebSocket 隧道。
+	//
+	// ============================ 与控制信令通道完全隔离 ============================
+	// 本方法仅通过控制通道传递一次极小信令（<300 字节），真正的键盘输入与终端字节流
+	// 由 Agent 另建一条专用 WebSocket（/agent/terminal）双向透传，绝不占用控制通道的
+	// 32 槽位出站队列，也不受单条消息 8 MiB 与请求超时限制。
+	MethodContainerTerminalOpen = "container.terminal.open"
 	// MethodContainerRecreate 按原配置重建容器（删除旧容器、建同名新容器）。
 	//
 	// 与 restart 的区别：restart 保留容器对象（ID 不变、日志连续）；recreate 换掉容器对象，

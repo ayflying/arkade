@@ -16,6 +16,8 @@ type Deps struct {
 	ContainerMetrics func(agentID string) ([]monitor.Metric, int64)
 	AgentOnline      func(agentID string) bool
 	DB               *store.DB
+	Registry         *agentlink.Registry
+	TerminalBroker   *agentlink.TerminalBroker
 	Ops              *agentlink.Ops
 	Session          controller.SessionAccessor
 	Log              *slog.Logger

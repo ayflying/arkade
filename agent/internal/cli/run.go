@@ -99,6 +99,9 @@ func cmdRun(args []string, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "错误: 构造连接器失败: %v\n", err)
 		return exitFail
 	}
+	// 注册独立通道的容器交互式 PTY 终端能力（必须在 agent.Run 握手之前登记，
+	// 以便 hello 能力清单自动包含 container.terminal.open）。
+	handler.RegisterTerminal(reg, rt, agent.DialTerminal, ctx, log)
 
 	// 后台清扫传输临时区：没有它，Hub 崩溃或浏览器关闭后留下的几 GB 归档
 	// 会永久占着配额，后续传输全被拒且用户看不出原因。

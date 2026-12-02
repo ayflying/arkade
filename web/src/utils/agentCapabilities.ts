@@ -22,6 +22,7 @@ export const CAP_IMAGE_TAG = 'image.tag'
 export const CAP_COMPOSE_BACKUP_LIST = 'compose.backup.list'
 export const CAP_COMPOSE_CONFIG_READ = 'compose.config.read'
 export const CAP_CONTAINER_EXEC = 'container.exec'
+export const CAP_CONTAINER_TERMINAL = 'container.terminal.open'
 export const CAP_CONTAINER_RECREATE = 'container.recreate'
 
 /**

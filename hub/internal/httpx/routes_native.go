@@ -23,7 +23,14 @@ func bindOperationalRoutes(s *ghttp.Server, d Deps) {
 		bindNativeModule(s, d, registriescontroller.New(d.RegistryService, controller.Access{DB: d.DB, Session: session, Log: d.Log}))
 	}
 	bindNativeModule(s, d, agentscontroller.New(agentscontroller.Deps{DB: d.DB, Registry: d.Registry, Guard: d.Guard, SharedToken: d.AgentSharedToken, Session: session, Log: d.Log}))
-	resourcesDeps := resourcescontroller.Deps{DB: d.DB, Ops: d.Ops, Session: session, Log: d.Log}
+	resourcesDeps := resourcescontroller.Deps{
+		DB:             d.DB,
+		Registry:       d.Registry,
+		TerminalBroker: d.TerminalBroker,
+		Ops:            d.Ops,
+		Session:        session,
+		Log:            d.Log,
+	}
 	if d.MonitorEngine != nil {
 		resourcesDeps.SuppressMonitor = d.MonitorEngine.Suppress
 		resourcesDeps.ContainerMetrics = d.MonitorEngine.ContainerMetrics

@@ -36,6 +36,9 @@ const (
 	// 内网地址或临时 token，而审计表会被导出与备份带走。
 	// target 只记容器 ID，谁在什么时候执行过命令已经足够追溯。
 	ActionContainerExec = "container.exec"
+	// ActionContainerTerminal 打开容器交互式 PTY 终端会话。
+	// 只记录会话开启与目标容器，绝不记录按键输入或终端输出正文。
+	ActionContainerTerminal = "container.terminal"
 
 	// 编排
 	ActionStackCreate  = "stack.create"
@@ -165,6 +168,7 @@ var labels = map[string]string{
 	ActionContainerRemove:   "删除容器",
 	ActionContainerRecreate: "重建容器",
 	ActionContainerExec:     "在容器内执行命令",
+	ActionContainerTerminal: "打开容器交互终端",
 
 	ActionStackCreate:     "创建编排",
 	ActionStackUpdate:     "修改编排",

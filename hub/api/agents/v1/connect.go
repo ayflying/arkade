@@ -15,3 +15,9 @@ type DiscoverReq struct {
 type DiscoverRes struct {
 	ConnectPath string `json:"connect_path"`
 }
+
+// TerminalConnectReq 是远程 Agent 交互式 PTY 终端的独立反向隧道入口（与控制通道隔离）。
+type TerminalConnectReq struct {
+	g.Meta `path:"/agent/terminal" method:"get" tags:"Transport" summary:"Agent 交互终端专用通道"`
+}
+type TerminalConnectRes struct{}

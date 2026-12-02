@@ -65,6 +65,7 @@ type Deps struct {
 	Auth           *auth.Service
 	Identity       *identityServices
 	Registry       *agentlink.Registry
+	TerminalBroker *agentlink.TerminalBroker
 	Ops            *agentlink.Ops
 	// StackMigrate 是跨服务器迁移编排器。
 	//
@@ -125,6 +126,9 @@ func NewRouter(d Deps) *ghttp.Server {
 	if d.ImageTasks == nil {
 		d.ImageTasks = imagetask.New(agentlink.NewImageBackend(d.Ops))
 	}
+	if d.TerminalBroker == nil {
+		d.TerminalBroker = agentlink.NewTerminalBroker()
+	}
 
 	// Configuration is set explicitly below; avoid global gins config/view discovery.
 	s := ghttp.GetServer(uniqueServerName())
@@ -172,7 +176,11 @@ func NewRouter(d Deps) *ghttp.Server {
 		group.Middleware(gfChainWithSanitizer(d.Log, func(req *ghttp.Request) { writeBareResult(req, d) }, nil,
 			func(_ *ghttp.Request, req *http.Request) (*http.Request, error) { return req, nil },
 			recoverer(d.Log), requestLogger(d.Log), securityHeaders))
-		group.Bind(&controller.AgentTransport{Handler: d.AgentConn, Discovery: d.AgentDiscovery})
+		group.Bind(&controller.AgentTransport{
+			Handler:         d.AgentConn,
+			Discovery:       d.AgentDiscovery,
+			TerminalHandler: d.TerminalBroker,
+		})
 	})
 
 	// 登录不需要已有会话。

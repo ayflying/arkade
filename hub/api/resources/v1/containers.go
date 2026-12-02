@@ -96,3 +96,16 @@ type ContainerExecReq struct {
 type ContainerExecRes struct {
 	Result envelope.ContainerExecResult `json:"result"`
 }
+
+// ContainerTerminalReq 通过 WebSocket 打开容器交互式 PTY 终端（需要 manage 权限）。
+type ContainerTerminalReq struct {
+	g.Meta      `path:"/api/agents/{agentID}/containers/{containerID}/terminal" method:"get" tags:"Resources"`
+	AgentID     string `json:"-" in:"path"`
+	ContainerID string `json:"-" in:"path"`
+	Shell       string `json:"shell" in:"query"`
+	User        string `json:"user" in:"query"`
+	WorkDir     string `json:"workdir" in:"query"`
+	Cols        string `json:"cols" in:"query"`
+	Rows        string `json:"rows" in:"query"`
+}
+type ContainerTerminalRes struct{}

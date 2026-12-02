@@ -147,6 +147,7 @@ func newWithRuntime(ctx context.Context, opts Options, rt runtime.Runtime, dir s
 	}
 	handler.RegisterDefaultsFull(e.reg, rt, mgr, image, filepath.Join(dir, imagetransfer.TransfersDirName()), log)
 	handler.RegisterEmbeddedSelfUpdate(e.reg, rt)
+	handler.RegisterEmbeddedTerminal(e.reg, rt)
 	go func() { defer close(e.sweepDone); image.RunSweeper(root) }()
 	// 残留 helper 回收与独立 Agent 走的是同一套运行时和同一个回收器。
 	//
@@ -199,6 +200,21 @@ func (e *Executor) Capabilities() []string {
 		return nil
 	}
 	return e.reg.Methods()
+}
+
+// OpenTerminal 直接在进程内为目标容器创建并劫持交互式 PTY，供 Hub 本机执行器终端直连使用。
+func (e *Executor) OpenTerminal(ctx context.Context, containerID string, opts envelope.TerminalOpenOptions) (envelope.TerminalSession, error) {
+	e.mu.Lock()
+	closed := e.closed
+	e.mu.Unlock()
+	if closed {
+		return nil, errors.New("本机执行器已关闭")
+	}
+	termRT, ok := e.rt.(runtime.ContainerTerminalRuntime)
+	if !ok {
+		return nil, errors.New("当前本机运行时不支持交互式终端")
+	}
+	return termRT.OpenContainerTerminal(ctx, containerID, opts)
 }
 
 // Call 经过与远程 Agent 相同的 Envelope 校验及 Registry.Dispatch。

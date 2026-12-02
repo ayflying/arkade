@@ -263,6 +263,33 @@ export function containerLogsStreamUrl(
   return `/api${containerPath(agentId, containerId)}/logs/stream?tail=${encodeURIComponent(String(tail))}`
 }
 
+export interface ContainerTerminalOptions {
+  shell?: string
+  user?: string
+  workdir?: string
+  cols?: number
+  rows?: number
+}
+
+/** 构造容器交互式 PTY 终端 WebSocket 地址（同源 Cookie 鉴权，自动跟随 http/https 切换 ws/wss）。 */
+export function containerTerminalWsUrl(
+  agentId: string,
+  containerId: string,
+  opts: ContainerTerminalOptions = {},
+  loc: Pick<Location, 'protocol' | 'host'> = window.location
+): string {
+  const proto = loc.protocol === 'https:' ? 'wss:' : 'ws:'
+  const params = new URLSearchParams()
+  if (opts.shell && opts.shell.trim() !== '') params.set('shell', opts.shell.trim())
+  if (opts.user && opts.user.trim() !== '') params.set('user', opts.user.trim())
+  if (opts.workdir && opts.workdir.trim() !== '') params.set('workdir', opts.workdir.trim())
+  if (typeof opts.cols === 'number' && opts.cols > 0) params.set('cols', String(Math.round(opts.cols)))
+  if (typeof opts.rows === 'number' && opts.rows > 0) params.set('rows', String(Math.round(opts.rows)))
+  const qs = params.toString()
+  const suffix = qs !== '' ? `?${qs}` : ''
+  return `${proto}//${loc.host}/api${containerPath(agentId, containerId)}/terminal${suffix}`
+}
+
 /**
  * 归一化一次命令执行的结果。
  *

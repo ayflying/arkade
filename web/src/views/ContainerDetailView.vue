@@ -33,6 +33,7 @@ import ContainerMountsTable from '@/components/container/ContainerMountsTable.vu
 import ContainerDetailLogs from '@/components/container/ContainerDetailLogs.vue'
 import ContainerInspectPanel from '@/components/container/ContainerInspectPanel.vue'
 import ContainerConsole from '@/components/container/ContainerConsole.vue'
+import ContainerTerminal from '@/components/container/ContainerTerminal.vue'
 import {
   deleteContainer,
   getContainer,
@@ -74,7 +75,7 @@ const forbidden = ref(false)
 /** 有容器操作正在执行（批量按钮与单个操作共用，避免并发下发） */
 const acting = ref(false)
 
-const activeTab = ref<'overview' | 'inspect' | 'metrics' | 'mounts' | 'logs' | 'console'>('overview')
+const activeTab = ref<'overview' | 'inspect' | 'metrics' | 'mounts' | 'logs' | 'console' | 'terminal'>('overview')
 const metricsEnabled = computed(() => activeTab.value === 'overview' && containerId.value !== '')
 const metrics = useContainerMetrics(agentId, metricsEnabled)
 /** 控制台只在服务器在线时可执行（离线请求会 503） */
@@ -498,6 +499,17 @@ watch(
           :container-id="containerId"
           :name="pageTitle"
           :online="agentOnline"
+        />
+      </n-tab-pane>
+
+      <!-- 交互式 PTY 终端：独立 WebSocket 流式通道（需要 manage 与 Agent 能力支持） -->
+      <n-tab-pane name="terminal" tab="交互终端">
+        <container-terminal
+          :agent-id="agentId"
+          :container-id="metricContainerId"
+          :agent="agent"
+          :state="currentState"
+          :active="activeTab === 'terminal'"
         />
       </n-tab-pane>
     </n-tabs>
