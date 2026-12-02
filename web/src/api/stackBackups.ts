@@ -4,16 +4,22 @@
  * 契约对齐 hub/api/stacks/v1/backups.go 与 hub/internal/controller/stacks/backups.go。
  */
 
-import { httpDelete, httpGet, httpPost } from './request'
+import { httpDelete, httpGet, httpPost, httpPut } from './request'
 import type {
   StackBackupDeleteResponse,
   StackBackupListResponse,
   StackBackupRestoreRequest,
-  StackBackupRestoreResponse
+  StackBackupRestoreResponse,
+  StackBackupSchedule,
+  StackBackupScheduleInput
 } from '@/types/stackBackup'
 
 function backupsBase(agentId: string, name: string): string {
   return `/agents/${encodeURIComponent(agentId)}/stacks/${encodeURIComponent(name)}/backups`
+}
+
+function schedulePath(agentId: string, name: string): string {
+  return `/agents/${encodeURIComponent(agentId)}/stacks/${encodeURIComponent(name)}/backup-schedule`
 }
 
 export async function listStackBackups(agentId: string, name: string): Promise<StackBackupListResponse> {
@@ -52,4 +58,20 @@ export async function deleteStackBackup(
   return httpDelete<StackBackupDeleteResponse>(
     `${backupsBase(agentId, name)}/${encodeURIComponent(backupId)}`
   )
+}
+
+export async function getStackBackupSchedule(agentId: string, name: string): Promise<StackBackupSchedule> {
+  return httpGet<StackBackupSchedule>(schedulePath(agentId, name))
+}
+
+export async function saveStackBackupSchedule(
+  agentId: string,
+  name: string,
+  payload: StackBackupScheduleInput
+): Promise<StackBackupSchedule> {
+  return httpPut<StackBackupSchedule>(schedulePath(agentId, name), payload)
+}
+
+export async function deleteStackBackupSchedule(agentId: string, name: string): Promise<{ deleted: boolean }> {
+  return httpDelete<{ deleted: boolean }>(schedulePath(agentId, name))
 }

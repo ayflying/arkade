@@ -122,6 +122,7 @@ var auditRoutes = map[string]auditRoute{
 	"/api/agents/{agentID}/stacks/{name}/operation-tasks":             {Action: audit.ActionStackAction, TargetParam: "name", SubAction: true},
 	"/api/agents/{agentID}/stacks/{name}/backups/{backupID}/restore":              {Action: audit.ActionStackBackupRestore, TargetParam: "name"},
 	"/api/agents/{agentID}/stacks/{name}/backups/{backupID}":                      {Action: audit.ActionStackBackupDelete, TargetParam: "name"},
+	"/api/agents/{agentID}/stacks/{name}/backup-schedule":                         {Action: audit.ActionStackBackupSchedule, TargetParam: "name"},
 	"/api/agents/{agentID}/stacks/{name}/drift-resolve":                           {Action: audit.ActionStackDriftResolve, TargetParam: "name"},
 	"/api/agents/{agentID}/stacks/{name}/revisions/{revisionVersion}/rollback":    {Action: audit.ActionStackRollback, TargetParam: "name"},
 
@@ -278,7 +279,8 @@ var auditDeleteOverrides = map[string]auditRoute{
 	"/api/agents/{agentID}":                     {Action: audit.ActionAgentDelete},
 	"/api/users/{userID}":                       {Action: audit.ActionUserDelete},
 	"/api/groups/{groupID}":                     {Action: audit.ActionGroupDelete},
-	"/api/agents/{agentID}/stacks/{name}":       {Action: audit.ActionStackDelete, TargetParam: "name"},
+	"/api/agents/{agentID}/stacks/{name}":                 {Action: audit.ActionStackDelete, TargetParam: "name"},
+	"/api/agents/{agentID}/stacks/{name}/backup-schedule": {Action: audit.ActionStackBackupScheduleDelete, TargetParam: "name"},
 }
 
 // auditPutOverrides 覆盖 PUT 方法对应的动作。
@@ -288,7 +290,8 @@ var auditDeleteOverrides = map[string]auditRoute{
 // 因此单独一张表而不是塞进上面的主表。
 var auditPutOverrides = map[string]auditRoute{
 	"/api/settings/registries/{registryID}": {Action: audit.ActionRegistryUpdate, TargetParam: "registryID"},
-	"/api/agents/{agentID}/stacks/{name}":   {Action: audit.ActionStackUpdate, TargetParam: "name"},
+	"/api/agents/{agentID}/stacks/{name}":                 {Action: audit.ActionStackUpdate, TargetParam: "name"},
+	"/api/agents/{agentID}/stacks/{name}/backup-schedule": {Action: audit.ActionStackBackupSchedule, TargetParam: "name"},
 	"/api/users/{userID}/password":          {Action: audit.ActionUserUpdate, TargetParam: "userID"},
 	"/api/groups/{groupID}/members":         {Action: audit.ActionGroupUpdate, TargetParam: "groupID"},
 	"/api/groups/{groupID}/grants":          {Action: audit.ActionGroupUpdate, TargetParam: "groupID"},

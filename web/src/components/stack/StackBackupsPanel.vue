@@ -27,6 +27,7 @@ import {
   stackBackupDownloadUrl
 } from '@/api/stackBackups'
 import type { StackBackupRecord } from '@/types/stackBackup'
+import StackBackupScheduleCard from './StackBackupScheduleCard.vue'
 import { formatAbsoluteTime, formatRelativeTime } from '@/utils/formatTime'
 import { formatBytes } from '@/utils/formatSize'
 import { confirmAction } from '@/utils/confirm'
@@ -231,6 +232,7 @@ watch(() => [props.agentId, props.stackName, props.online], () => { void load() 
 
 <template>
   <div class="stack-backups">
+    <stack-backup-schedule-card :agent-id="agentId" :stack-name="stackName" />
     <div class="stack-backups__toolbar">
       <span class="stack-backups__hint">
         历史备份保存在服务器本机（默认自动保留最近 10 份，可通过 Agent 环境变量 BACKUP_MAX_KEEP 调整）。

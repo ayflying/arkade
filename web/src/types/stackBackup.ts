@@ -41,3 +41,21 @@ export interface StackBackupDeleteResponse {
   backup_id: string
   deleted: boolean
 }
+
+export interface StackBackupSchedule {
+  configured: boolean
+  enabled: boolean
+  cron_expr: string
+  include_volumes: boolean
+  last_run_at: number
+  last_status: string
+  last_error?: string
+  next_run_at: number
+  updated_at: number
+}
+
+export interface StackBackupScheduleInput {
+  enabled: boolean
+  cron_expr: string
+  include_volumes: boolean
+}

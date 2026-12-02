@@ -64,8 +64,10 @@ const (
 	// 这个是整个编排（含镜像与卷）。两者会在同一次操作里同时出现，
 	// 因此不能共用同一个动作名。
 	ActionStackMigrate       = "stack.migrate"
-	ActionStackBackupRestore = "stack.backup_restore"
-	ActionStackBackupDelete  = "stack.backup_delete"
+	ActionStackBackupRestore        = "stack.backup_restore"
+	ActionStackBackupDelete         = "stack.backup_delete"
+	ActionStackBackupSchedule       = "stack.backup_schedule"
+	ActionStackBackupScheduleDelete = "stack.backup_schedule_delete"
 	ActionStackDriftResolve     = "stack.drift_resolve"
 	ActionStackRollback         = "stack.rollback"
 	ActionStackMigratePreflight = "stack.migrate_preflight"
@@ -177,7 +179,9 @@ var labels = map[string]string{
 	ActionStackDriftResolve:     "解决编排配置漂移",
 	ActionStackRollback:         "回滚编排配置版本",
 	ActionStackMigratePreflight: "预检容器编排迁移",
-	ActionStackMigrateCleanup:   "清理迁移失败残留",
+	ActionStackMigrateCleanup:       "清理迁移失败残留",
+	ActionStackBackupSchedule:       "配置编排定时备份",
+	ActionStackBackupScheduleDelete: "删除编排定时备份",
 
 	ActionImagePull:     "提交镜像拉取",
 	ActionImageExport:   "提交镜像导出",

@@ -20,6 +20,7 @@ import (
 	"arkade/hub/internal/imagetask"
 	"arkade/hub/internal/monitor"
 	"arkade/hub/internal/service/auditretention"
+	"arkade/hub/internal/service/backupsched"
 	registrysvc "arkade/hub/internal/service/registry"
 	"arkade/hub/internal/service/stackmigration"
 	"arkade/hub/internal/stackmigrate"
@@ -153,6 +154,9 @@ func NewApp(ctx context.Context, cfg config.Config, log *slog.Logger, version st
 	backgroundClose = append(backgroundClose, retention.Close)
 	monitorEngine.Start(context.Background())
 	backgroundClose = append(backgroundClose, monitorEngine.Shutdown)
+	backupSched := backupsched.New(db, &backupSchedRunner{reg: reg, ops: ops}, log)
+	backupSched.Start(context.Background())
+	backgroundClose = append(backgroundClose, backupSched.Shutdown)
 	backgroundClose = append(backgroundClose, startMonitorRetention(db, log))
 	if localExecutor != nil {
 		backgroundClose = append(backgroundClose, startLocalHeartbeat(db, localExecutor, reg, log, version))
