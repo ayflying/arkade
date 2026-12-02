@@ -114,7 +114,7 @@ func (e *engine) CreateNetwork(ctx context.Context, opts NetworkCreateOptions) (
 	}
 	data, err := e.client.do(ctx, "POST", pathNetworks+"/create", bytes.NewReader(raw))
 	if err != nil {
-		return NetworkCreateResult{}, translateResourceError(err, "网络")
+		return NetworkCreateResult{}, translateCreateError(err, "网络")
 	}
 	var resp dockerNetworkCreateResp
 	if len(data) > 0 {
@@ -159,7 +159,7 @@ func (e *engine) CreateVolume(ctx context.Context, opts VolumeCreateOptions) (Vo
 	}
 	data, err := e.client.do(ctx, "POST", pathVolumes+"/create", bytes.NewReader(raw))
 	if err != nil {
-		return VolumeCreateResult{}, translateResourceError(err, "存储卷")
+		return VolumeCreateResult{}, translateCreateError(err, "存储卷")
 	}
 	var resp dockerVolumeCreateResp
 	if len(data) > 0 {
@@ -197,7 +197,29 @@ func (e *engine) TagImage(ctx context.Context, imageID, repo, tag string) error 
 	q.Set("tag", tag)
 	endpoint := "/images/" + url.PathEscape(ref) + "/tag?" + q.Encode()
 	if _, err := e.client.do(ctx, "POST", endpoint, nil); err != nil {
-		return translateResourceError(err, "镜像")
+		return translateCreateError(err, "镜像")
 	}
 	return nil
+}
+
+// translateCreateError 翻译创建/打标签阶段的引擎 HTTP 错误。
+//
+// 与删除场景（translateResourceError）区分：创建阶段返回 409 代表名称或配置冲突，
+// 必须包装 ErrContainerConflict，让上层映射到 HTTP 409 Conflict，而不是误报"正被使用无法删除"或 503。
+func translateCreateError(err error, kind string) error {
+	if err == nil {
+		return nil
+	}
+	var se *statusError
+	if !errors.As(err, &se) {
+		return err
+	}
+	switch se.Status {
+	case 404:
+		return fmt.Errorf("%w: %s不存在", ErrNotFound, kind)
+	case 409:
+		return fmt.Errorf("%w: %s已存在或与现有资源冲突：%s", ErrContainerConflict, kind, se.Body)
+	default:
+		return err
+	}
 }

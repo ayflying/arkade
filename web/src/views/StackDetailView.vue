@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { NAlert, NButton, NSpin, NTabPane, NTabs, NTag } from 'naive-ui'
+import { NAlert, NButton, NSpin, NTabPane, NTabs, NTag, NTooltip } from 'naive-ui'
 import PageHeader from '@/components/common/PageHeader.vue'
 import StackContainersTable from '@/components/stack/StackContainersTable.vue'
 import StackContainerLogs from '@/components/stack/StackContainerLogs.vue'
@@ -16,9 +16,20 @@ import { useCurrentAgent } from '@/composables/useCurrentAgent'
 import { useStackDetail } from '@/composables/useStackDetail'
 import { useAutoAdoptRetry } from '@/composables/useAutoAdoptRetry'
 import type { StackState } from '@/types/stack'
+import {
+  CAP_COMPOSE_BACKUP_LIST,
+  CAP_COMPOSE_CONFIG_READ,
+  capabilityBlockReason
+} from '@/utils/agentCapabilities'
 
 const route = useRoute(), router = useRouter()
 const { agentId, agent, displayName, isOnline } = useCurrentAgent()
+const driftBlockReason = computed(() =>
+  capabilityBlockReason(agent.value, CAP_COMPOSE_CONFIG_READ, '配置漂移对比')
+)
+const backupBlockReason = computed(() =>
+  capabilityBlockReason(agent.value, CAP_COMPOSE_BACKUP_LIST, '编排备份管理')
+)
 const stackName = computed(() => String(route.params.name ?? ''))
 const target = () => [agentId.value ?? '', stackName.value] as const
 const detail = useStackDetail(target)
@@ -64,7 +75,12 @@ function back() { void router.push({ name: 'agent-stacks', params: { id: agentId
         <n-alert v-if="managed?.drift" type="warning" :bordered="false" title="配置漂移">
           <div class="stack-detail__adopt">
             <span>服务器上的 compose.yml 与 Hub 记录不一致。保存并部署会覆盖服务器配置，请先确认线上改动。</span>
-            <n-button size="tiny" :disabled="!isOnline" @click="driftModalOpen = true">查看漂移对比</n-button>
+            <n-tooltip :disabled="!driftBlockReason">
+              <template #trigger>
+                <n-button size="tiny" :disabled="driftBlockReason !== null" @click="driftModalOpen = true">查看漂移对比</n-button>
+              </template>
+              {{ driftBlockReason }}
+            </n-tooltip>
           </div>
         </n-alert>
         <n-alert v-if="managed && managed.synced_at === 0" type="warning" :bordered="false" title="尚未同步到服务器">{{ managed.sync_hint || '配置已记录在 Hub，但尚未成功下发。请检查同步状态，在此期间不要启动或重建。' }}</n-alert>
@@ -91,7 +107,10 @@ function back() { void router.push({ name: 'agent-stacks', params: { id: agentId
             <stack-container-logs v-if="activeTab === 'logs'" :key="projectKey" :agent-id="agentId ?? ''" :containers="detail.containers.value" :online="isOnline" />
           </n-tab-pane>
           <n-tab-pane v-if="managed" name="backups" tab="备份管理">
-            <stack-backups-panel v-if="activeTab === 'backups'" :key="projectKey" :agent-id="agentId ?? ''" :stack-name="stackName" :online="isOnline" @changed="detail.load" />
+            <n-alert v-if="isOnline && backupBlockReason" type="warning" :bordered="false">
+              {{ backupBlockReason }}
+            </n-alert>
+            <stack-backups-panel v-else-if="activeTab === 'backups'" :key="projectKey" :agent-id="agentId ?? ''" :stack-name="stackName" :online="isOnline" @changed="detail.load" />
           </n-tab-pane>
         </n-tabs>
       </section>

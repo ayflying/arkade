@@ -30,4 +30,5 @@ type AgentView struct {
 	SampledAt      int64                 `json:"sampled_at,omitempty"`
 	RuntimeOK      *bool                 `json:"runtime_ok,omitempty"`
 	HostMetrics    *envelope.HostMetrics `json:"host_metrics,omitempty"`
+	Capabilities   []string              `json:"capabilities,omitempty"`
 }

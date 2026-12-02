@@ -83,6 +83,11 @@ export type Agent = {
   last_seen: number
   labels: Record<string, string>
   /**
+   * 在线 Agent 上报的已注册能力方法名清单（如 network.create / compose.backup.list）。
+   * 离线或旧版 Hub 未返回时为 undefined；前端据此对旧版 Agent 节点自动置灰不支持的操作。
+   */
+  capabilities?: string[]
+  /**
    * 该服务器对外可访问的**完整地址**（用户在浏览器里能打开的地址）。
    *
    * 用途：容器的 published_ports 里 `0.0.0.0` / `::` 这类通配绑定本身

@@ -29,6 +29,7 @@ func (c *Controller) List(ctx context.Context, _ *api.ListReq) (*api.ListRes, er
 				if health := c.d.Registry.Health(rec.ID); health != nil {
 					view.SampledAt, view.RuntimeOK, view.HostMetrics = health.SampledAt, health.RuntimeOK, health.HostMetrics
 				}
+				view.Capabilities = c.d.Registry.Capabilities(rec.ID)
 			}
 			views = append(views, view)
 		}
@@ -61,7 +62,11 @@ func (c *Controller) mutationView(rec store.AgentRecord) api.AgentView {
 	if c.d.Registry.IsOnline(rec.ID) {
 		online[rec.ID] = struct{}{}
 	}
-	return ToAgentView(rec, online)
+	view := ToAgentView(rec, online)
+	if view.Status == "online" && !view.Disabled {
+		view.Capabilities = c.d.Registry.Capabilities(rec.ID)
+	}
+	return view
 }
 func (c *Controller) viewByID(ctx context.Context, id string) (api.AgentView, error) {
 	rec, err := c.d.DB.GetAgent(ctx, id)

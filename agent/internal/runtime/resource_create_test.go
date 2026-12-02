@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -78,5 +79,23 @@ func TestResourceCreateNetworkVolumeAndTagImage(t *testing.T) {
 	}
 	if gotTagPath != "/images/sha256:abc123/tag" || gotTagRepo != "registry.local/demo/app" || gotTagName != "v1.2" {
 		t.Fatalf("镜像打标签参数不符: path=%s repo=%s tag=%s", gotTagPath, gotTagRepo, gotTagName)
+	}
+}
+
+func TestCreateNetworkConflictMapsToErrContainerConflict(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusConflict)
+		_, _ = w.Write([]byte(`{"message":"network with name dup-net already exists"}`))
+	}))
+	defer srv.Close()
+
+	c, err := newClient(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	eng := &engine{kind: KindDocker, endpoint: srv.URL, client: c}
+	_, err = eng.CreateNetwork(context.Background(), NetworkCreateOptions{Name: "dup-net"})
+	if !errors.Is(err, ErrContainerConflict) {
+		t.Fatalf("409 冲突应包装 ErrContainerConflict，实际 err=%v", err)
 	}
 }

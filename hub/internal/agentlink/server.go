@@ -402,6 +402,7 @@ func (s *Server) serve(ws *websocket.Conn, r *http.Request, auth authResult) {
 	conn := newConnection(agentID, ws, s.log)
 	conn.osName = hello.OS
 	conn.arch = hello.Arch
+	conn.capabilities = normalizeCapabilities(hello.Capabilities)
 	conn.requestHandler = s.requestHandler
 	_ = ws.SetReadDeadline(time.Time{}) // 握手完成，取消读超时，交给心跳判断存活
 

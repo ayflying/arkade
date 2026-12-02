@@ -49,15 +49,19 @@ import { useResourceList } from '@/composables/useResourceList'
 import { useAgentsStore } from '@/stores/agents'
 import type { ImageInfo } from '@/types/resource'
 import type { ImageTask } from '@/types/imageTask'
+import { CAP_IMAGE_TAG, capabilityBlockReason } from '@/utils/agentCapabilities'
 import { confirmAction } from '@/utils/confirm'
 import { formatAbsoluteTime, formatRelativeTime } from '@/utils/formatTime'
 import { formatBytes, shortImageId } from '@/utils/formatSize'
 import { toastError, toastSuccess } from '@/utils/feedback'
 
-const { agentId, isOnline } = useCurrentAgent()
+const { agentId, agent, isOnline } = useCurrentAgent()
 const agentsStore = useAgentsStore()
 const tagShow = ref(false)
 const tagTarget = ref<ImageInfo | null>(null)
+const tagBlockReason = computed(() =>
+  capabilityBlockReason(agent.value, CAP_IMAGE_TAG, '镜像打标签')
+)
 function handleOpenTag(row: ImageInfo): void {
   tagTarget.value = row
   tagShow.value = true
@@ -450,17 +454,23 @@ const columns = computed<DataTableColumns<ImageInfo>>(() => [
           ? '悬空镜像没有标签，无法按名称导出或迁移（可先打标签或在清理里删除）'
           : ''
 
+      const tagBtn = h(
+        NButton,
+        {
+          size: 'tiny',
+          quaternary: true,
+          disabled: tagBlockReason.value !== null,
+          onClick: () => handleOpenTag(row)
+        },
+        { default: () => '打标签' }
+      )
       const buttons = [
-        h(
-          NButton,
-          {
-            size: 'tiny',
-            quaternary: true,
-            disabled: !isOnline.value,
-            onClick: () => handleOpenTag(row)
-          },
-          { default: () => '打标签' }
-        ),
+        tagBlockReason.value
+          ? h(NTooltip, null, {
+              trigger: () => tagBtn,
+              default: () => tagBlockReason.value
+            })
+          : tagBtn,
         h(
           NButton,
           {

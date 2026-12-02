@@ -34,6 +34,7 @@ type connection struct {
 	health         healthSample  // 最新心跳摘要，受 mu 保护
 	osName         string        // 握手阶段上报的操作系统（只读）
 	arch           string        // 握手阶段上报的 CPU 架构（如 amd64/arm64，只读）
+	capabilities   []string      // 握手阶段上报的已注册能力方法清单（只读副本）
 	requestHandler func(agentID string, env *envelope.Envelope) *envelope.Envelope
 }
 

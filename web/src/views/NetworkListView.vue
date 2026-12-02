@@ -11,7 +11,7 @@
  *    前端不另算一份，否则规则一改就漏。
  */
 import { computed, h, onMounted, ref, watch } from 'vue'
-import { NButton, NTag } from 'naive-ui'
+import { NButton, NTag, NTooltip } from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
 import AgentLabelList from '@/components/agent/AgentLabelList.vue'
 import ResourcePage from '@/components/resource/ResourcePage.vue'
@@ -22,11 +22,15 @@ import { useCurrentAgent } from '@/composables/useCurrentAgent'
 import { clampPage, slicePage } from '@/composables/useLocalPager'
 import { useResourceList } from '@/composables/useResourceList'
 import type { NetworkInfo } from '@/types/resource'
+import { CAP_NETWORK_CREATE, capabilityBlockReason } from '@/utils/agentCapabilities'
 import { confirmAction } from '@/utils/confirm'
 import { toastError } from '@/utils/feedback'
 
-const { agentId, isOnline } = useCurrentAgent()
+const { agentId, agent, isOnline } = useCurrentAgent()
 const createShow = ref(false)
+const createBlockReason = computed(() =>
+  capabilityBlockReason(agent.value, CAP_NETWORK_CREATE, '新建网络')
+)
 
 /** Docker 内置网络名：这些是运行时自带的，删除必然失败 */
 const BUILTIN_NETWORKS = new Set(['bridge', 'host', 'none'])
@@ -315,9 +319,14 @@ onMounted(() => {
       >
         全选本页
       </n-button>
-      <n-button size="small" type="primary" :disabled="!isOnline" @click="createShow = true">
-        新建网络
-      </n-button>
+      <n-tooltip :disabled="!createBlockReason">
+        <template #trigger>
+          <n-button size="small" type="primary" :disabled="createBlockReason !== null" @click="createShow = true">
+            新建网络
+          </n-button>
+        </template>
+        {{ createBlockReason }}
+      </n-tooltip>
     </template>
   </resource-page>
   <network-create-modal

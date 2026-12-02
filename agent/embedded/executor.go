@@ -193,6 +193,14 @@ func (e *Executor) Info(ctx context.Context) (Info, error) {
 	return Info{Kind: string(ri.Kind), Version: ri.Version, Endpoint: ri.Endpoint, Rootless: ri.Rootless, Capabilities: e.reg.Methods()}, nil
 }
 
+// Capabilities 返回当前内置本机执行器已注册的方法名清单，供 Hub 在线能力协商使用。
+func (e *Executor) Capabilities() []string {
+	if e == nil || e.reg == nil {
+		return nil
+	}
+	return e.reg.Methods()
+}
+
 // Call 经过与远程 Agent 相同的 Envelope 校验及 Registry.Dispatch。
 func (e *Executor) Call(ctx context.Context, method string, payload []byte) ([]byte, *envelope.Error) {
 	e.mu.Lock()

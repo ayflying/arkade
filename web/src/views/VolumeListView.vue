@@ -17,7 +17,7 @@
  */
 import { computed, h, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { NButton, NTag } from 'naive-ui'
+import { NButton, NTag, NTooltip } from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
 import AgentLabelList from '@/components/agent/AgentLabelList.vue'
 import ResourcePage from '@/components/resource/ResourcePage.vue'
@@ -28,12 +28,16 @@ import { useCurrentAgent } from '@/composables/useCurrentAgent'
 import { clampPage, slicePage } from '@/composables/useLocalPager'
 import { useResourceList } from '@/composables/useResourceList'
 import type { VolumeInfo } from '@/types/resource'
+import { CAP_VOLUME_CREATE, capabilityBlockReason } from '@/utils/agentCapabilities'
 import { confirmAction } from '@/utils/confirm'
 import { toastError } from '@/utils/feedback'
 
-const { agentId, isOnline } = useCurrentAgent()
+const { agentId, agent, isOnline } = useCurrentAgent()
 const router = useRouter()
 const createShow = ref(false)
+const createBlockReason = computed(() =>
+  capabilityBlockReason(agent.value, CAP_VOLUME_CREATE, '新建存储卷')
+)
 
 /**
  * 打开某个卷的文件管理器。
@@ -402,9 +406,14 @@ onMounted(() => {
       >
         全选本页
       </n-button>
-      <n-button size="small" type="primary" :disabled="!isOnline" @click="createShow = true">
-        新建存储卷
-      </n-button>
+      <n-tooltip :disabled="!createBlockReason">
+        <template #trigger>
+          <n-button size="small" type="primary" :disabled="createBlockReason !== null" @click="createShow = true">
+            新建存储卷
+          </n-button>
+        </template>
+        {{ createBlockReason }}
+      </n-tooltip>
     </template>
   </resource-page>
   <volume-create-modal

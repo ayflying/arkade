@@ -13,6 +13,8 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
+	"sort"
+	"strings"
 	"sync"
 
 	"arkade/protocol/envelope"
@@ -115,6 +117,47 @@ func (r *Registry) Platform(agentID string) (osName, arch string) {
 		return c.osName, c.arch
 	}
 	return "", ""
+}
+
+// Capabilities 返回在线 Agent 上报的能力方法名清单（排序去重副本）；离线或未上报返回 nil。
+//
+// 用于前端对旧版 Agent 自动置灰并提示不支持的能力，避免用户点按钮后才撞上 unsupported。
+func (r *Registry) Capabilities(agentID string) []string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if local, ok := r.locals[agentID]; ok && local != nil && len(local.capabilities) > 0 {
+		out := make([]string, len(local.capabilities))
+		copy(out, local.capabilities)
+		return out
+	}
+	if c, ok := r.conns[agentID]; ok && len(c.capabilities) > 0 {
+		out := make([]string, len(c.capabilities))
+		copy(out, c.capabilities)
+		return out
+	}
+	return nil
+}
+
+// normalizeCapabilities 清洗并排序去重能力清单，屏蔽重复或空白项。
+func normalizeCapabilities(raw []string) []string {
+	if len(raw) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(raw))
+	out := make([]string, 0, len(raw))
+	for _, item := range raw {
+		v := strings.TrimSpace(item)
+		if v == "" {
+			continue
+		}
+		if _, dup := seen[v]; dup {
+			continue
+		}
+		seen[v] = struct{}{}
+		out = append(out, v)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // Status 返回展示用的实时状态。

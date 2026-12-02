@@ -13,11 +13,19 @@ import (
 type LocalExecutor interface {
 	Call(ctx context.Context, method string, payload []byte) ([]byte, *envelope.Error)
 }
+
+// CapabilityProvider 是 LocalExecutor 的可选能力清单接口。
+// 实现该接口的本机执行器会自动向在线表暴露已注册的方法名，与远程 Agent 握手口径一致。
+type CapabilityProvider interface {
+	Capabilities() []string
+}
+
 type localEntry struct {
-	executor LocalExecutor
-	health   healthSample
-	ctx      context.Context
-	cancel   context.CancelFunc
+	executor     LocalExecutor
+	health       healthSample
+	capabilities []string
+	ctx          context.Context
+	cancel       context.CancelFunc
 }
 
 // ReserveLocalID 永久保留本机身份，防止关闭本机执行器后远程冒充。
@@ -71,7 +79,11 @@ func (r *Registry) RegisterLocal(agentID string, executor LocalExecutor) error {
 		r.localSlots = make(chan struct{}, 64)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	r.locals[agentID] = &localEntry{executor: executor, ctx: ctx, cancel: cancel}
+	var caps []string
+	if cp, ok := executor.(CapabilityProvider); ok {
+		caps = normalizeCapabilities(cp.Capabilities())
+	}
+	r.locals[agentID] = &localEntry{executor: executor, capabilities: caps, ctx: ctx, cancel: cancel}
 	r.reservedLocal[agentID] = struct{}{}
 	return nil
 }
