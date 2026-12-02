@@ -18,6 +18,36 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/master' && github.ref_type != 'tag' }}
 
 jobs:
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-latest
+    outputs:
+      build_images: ${{ steps.filter.outputs.build_images }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Check whether image build is needed
+        id: filter
+        shell: bash
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" || "${{ github.ref_type }}" == "tag" ]]; then
+            echo "build_images=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          base="${{ github.event.pull_request.base.sha || github.event.before }}"
+          if [[ -z "$base" || "$base" == "0000000000000000000000000000000000000000" ]] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+            echo "build_images=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          changed="$(git diff --name-only "$base" HEAD)"
+          # 仅改动文档（docs/ 或 *.md）时跳过耗时的多架构镜像构建。
+          if echo "$changed" | grep -qvE '^(docs/|.*\.md$)'; then
+            echo "build_images=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "build_images=false" >> "$GITHUB_OUTPUT"
+          fi
+
   go-tests:
     name: Go checks
     runs-on: ubuntu-latest
@@ -107,9 +137,9 @@ jobs:
 
   images:
     name: Image (${{ matrix.image }})
-    # 手动运行也不能用其他分支覆盖正式版本标签。
-    if: github.event_name == 'pull_request' || github.ref_type == 'tag' || github.ref_name == github.event.repository.default_branch
-    needs: [go-tests, web-tests]
+    # 手动运行也不能用其他分支覆盖正式版本标签；纯文档提交跳过镜像构建。
+    if: needs.changes.outputs.build_images == 'true' && (github.event_name == 'pull_request' || github.ref_type == 'tag' || github.ref_name == github.event.repository.default_branch)
+    needs: [changes, go-tests, web-tests]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:

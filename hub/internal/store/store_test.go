@@ -11,28 +11,65 @@ import (
 	"arkade/hub/internal/testdb"
 	"context"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
 	"arkade/hub/internal/user"
 )
 
-// newTestDB 从预迁移模板库快速克隆一个独立临时库，避免每条单测重复执行全套 SQL 迁移。
+var (
+	storePoolMu sync.Mutex
+	storeIdle   []*DB
+)
+
+// newTestDB 从进程内测试库池借出干净临时库并通过 TRUNCATE 复用，
+// 避免每条 store 单测重复执行建库、删库与 25 表元数据预热。
 func newTestDB(t *testing.T) *DB {
 	t.Helper()
-	fp, err := dbmigrate.Fingerprint()
-	if err != nil {
-		t.Fatalf("计算迁移指纹失败: %v", err)
+	var db *DB
+	storePoolMu.Lock()
+	if n := len(storeIdle); n > 0 {
+		db = storeIdle[n-1]
+		storeIdle = storeIdle[:n-1]
 	}
-	dsn := testdb.NewFromTemplate(t, fp, func(ctx context.Context, tmplDSN string) error {
-		_, merr := dbmigrate.Run(ctx, tmplDSN)
-		return merr
+	storePoolMu.Unlock()
+
+	if db != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		err := db.ResetForTest(ctx)
+		cancel()
+		if err != nil {
+			_ = db.Close()
+			db = nil
+		}
+	}
+	if db == nil {
+		fp, err := dbmigrate.Fingerprint()
+		if err != nil {
+			t.Fatalf("计算迁移指纹失败: %v", err)
+		}
+		dsn := testdb.NewPersistentFromTemplate(t, fp, func(ctx context.Context, tmplDSN string) error {
+			_, merr := dbmigrate.Run(ctx, tmplDSN)
+			return merr
+		})
+		db, err = OpenPreMigrated(context.Background(), dsn)
+		if err != nil {
+			t.Fatalf("打开测试数据库失败: %v", err)
+		}
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		ok := db.Ping(ctx) == nil
+		cancel()
+		if !ok {
+			_ = db.Close()
+			return
+		}
+		storePoolMu.Lock()
+		storeIdle = append(storeIdle, db)
+		storePoolMu.Unlock()
 	})
-	db, err := OpenPreMigrated(context.Background(), dsn)
-	if err != nil {
-		t.Fatalf("打开测试数据库失败: %v", err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
 	return db
 }
 

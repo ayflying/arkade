@@ -107,11 +107,21 @@ func New(t testing.TB) string {
 	return dsnWithDB(base, u, isURL, name)
 }
 
-// NewFromTemplate 从按 templateKey 命名的已初始化模板库克隆一个独立测试库。
-//
-// 多个并行测试进程通过 PostgreSQL 全局咨询锁协调：首次命中时只建一次模板库并执行 initFn，
-// 后续测试直接以 STRATEGY FILE_COPY 毫秒级克隆独立库，彻底避免把完整 SQL 迁移重复执行数百次。
+// NewFromTemplate 从按 templateKey 命名的已初始化模板库克隆一个独立测试库，
+// 并在测试结束时自动删除该克隆库。
 func NewFromTemplate(t testing.TB, templateKey string, initFn func(ctx context.Context, dsn string) error) string {
+	t.Helper()
+	return cloneFromTemplate(t, templateKey, initFn, true)
+}
+
+// NewPersistentFromTemplate 从已初始化模板库克隆一个进程级复用的测试库（由调用方通过 TRUNCATE 复用，
+// 不在单条测试结束时 DROP），大幅消除高频建库/删库与 ORM 元数据预热开销。
+func NewPersistentFromTemplate(t testing.TB, templateKey string, initFn func(ctx context.Context, dsn string) error) string {
+	t.Helper()
+	return cloneFromTemplate(t, templateKey, initFn, false)
+}
+
+func cloneFromTemplate(t testing.TB, templateKey string, initFn func(ctx context.Context, dsn string) error, dropOnCleanup bool) string {
 	t.Helper()
 	if !safeTemplateKeyRe.MatchString(templateKey) {
 		t.Fatalf("invalid templateKey %q", templateKey)
@@ -170,6 +180,8 @@ func NewFromTemplate(t testing.TB, templateKey string, initFn func(ctx context.C
 	if err = createDatabaseFileCopy(ctx, conn, name, tmplName); err != nil {
 		t.Fatalf("clone template database %s -> %s: %v", tmplName, name, err)
 	}
-	registerDropCleanup(t, base, name)
+	if dropOnCleanup {
+		registerDropCleanup(t, base, name)
+	}
 	return dsnWithDB(base, u, isURL, name)
 }
