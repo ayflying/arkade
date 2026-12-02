@@ -74,6 +74,15 @@ type ContainerLogsRes struct {
 	Truncated bool     `json:"truncated"`
 }
 
+// ContainerLogsStreamReq 通过 SSE（text/event-stream）订阅容器实时增量日志流。
+type ContainerLogsStreamReq struct {
+	g.Meta      `path:"/api/agents/{agentID}/containers/{containerID}/logs/stream" method:"get" tags:"Resources"`
+	AgentID     string `json:"-" in:"path"`
+	ContainerID string `json:"-" in:"path"`
+	Tail        string `json:"tail" in:"query"`
+}
+type ContainerLogsStreamRes struct{}
+
 // ContainerExecReq 在容器内执行一条命令（一次性，非交互）。
 //
 // 为什么用请求体而不是 query：命令向量里可能有空格、引号、分号，

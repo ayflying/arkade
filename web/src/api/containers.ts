@@ -254,6 +254,15 @@ export async function fetchContainerLogs(
   }
 }
 
+/** 构造容器实时增量日志 SSE 流地址（EventSource 使用同源 Cookie 鉴权）。 */
+export function containerLogsStreamUrl(
+  agentId: string,
+  containerId: string,
+  tail = 200
+): string {
+  return `/api${containerPath(agentId, containerId)}/logs/stream?tail=${encodeURIComponent(String(tail))}`
+}
+
 /**
  * 归一化一次命令执行的结果。
  *

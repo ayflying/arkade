@@ -9,9 +9,9 @@
  * 复用同一个接口 `GET .../logs?tail=N`（**view 权限**），
  * 所以即使详情 403，这个面板仍然正常工作。
  */
-import { nextTick, onMounted, ref } from 'vue'
-import { NButton, NSelect, NSwitch } from 'naive-ui'
-import { fetchContainerLogs } from '@/api/containers'
+import { nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { NButton, NSelect, NSwitch, NTag } from 'naive-ui'
+import { containerLogsStreamUrl, fetchContainerLogs } from '@/api/containers'
 import { isLogNearBottom, scrollLogToBottom } from '@/utils/logScroll'
 
 interface Props {
@@ -35,6 +35,10 @@ const lines = ref<string[]>([])
 const loading = ref(false)
 const errorText = ref('')
 const truncated = ref(false)
+const streaming = ref(false)
+const streamConnected = ref(false)
+let streamSource: EventSource | null = null
+const MAX_STREAM_LINES = 5000
 
 /**
  * 自动滚动开关，默认开启。
@@ -91,12 +95,82 @@ async function load(): Promise<void> {
   }
 }
 
+function closeStream(): void {
+  if (streamSource) {
+    streamSource.close()
+    streamSource = null
+  }
+  streamConnected.value = false
+}
+
+function openStream(): void {
+  closeStream()
+  if (props.agentId === '' || props.containerId === '') return
+  errorText.value = ''
+  const es = new EventSource(containerLogsStreamUrl(props.agentId, props.containerId, tail.value))
+  streamSource = es
+  es.addEventListener('snapshot', (ev) => {
+    try {
+      const data = JSON.parse((ev as MessageEvent).data) as { lines?: string[]; truncated?: boolean }
+      lines.value = Array.isArray(data.lines) ? data.lines : []
+      truncated.value = data.truncated === true
+      streamConnected.value = true
+      void applyScroll()
+    } catch {
+      // 忽略异常帧
+    }
+  })
+  es.addEventListener('append', (ev) => {
+    try {
+      const data = JSON.parse((ev as MessageEvent).data) as { lines?: string[] }
+      if (Array.isArray(data.lines) && data.lines.length > 0) {
+        const merged = lines.value.concat(data.lines)
+        lines.value = merged.length > MAX_STREAM_LINES ? merged.slice(-MAX_STREAM_LINES) : merged
+        void applyScroll()
+      }
+    } catch {
+      // 忽略异常帧
+    }
+  })
+  es.addEventListener('error', (ev) => {
+    const raw = (ev as MessageEvent).data
+    if (typeof raw === 'string' && raw.trim() !== '') {
+      try {
+        const data = JSON.parse(raw) as { message?: string }
+        errorText.value = data.message || '实时日志流已断开'
+      } catch {
+        errorText.value = '实时日志流已断开'
+      }
+      streaming.value = false
+      closeStream()
+      return
+    }
+    streamConnected.value = false
+  })
+}
+
+function handleToggleStream(next: boolean): void {
+  if (next) {
+    openStream()
+  } else {
+    closeStream()
+  }
+}
+
 function handleTailChange(): void {
+  if (streaming.value) {
+    openStream()
+    return
+  }
   void load()
 }
 
 onMounted(() => {
   void load()
+})
+
+onUnmounted(() => {
+  closeStream()
 })
 </script>
 
@@ -110,7 +184,14 @@ onMounted(() => {
         class="detail-logs__tail"
         @update:value="handleTailChange"
       />
-      <n-button size="small" :loading="loading" @click="load">刷新</n-button>
+      <n-button size="small" :loading="loading" :disabled="streaming" @click="load">刷新</n-button>
+      <label class="detail-logs__auto">
+        <n-switch v-model:value="streaming" size="small" @update:value="handleToggleStream" />
+        <span>实时流</span>
+      </label>
+      <n-tag v-if="streaming" size="small" :type="streamConnected ? 'success' : 'warning'" :bordered="false">
+        {{ streamConnected ? 'SSE 已连接' : '连接中…' }}
+      </n-tag>
       <label class="detail-logs__auto">
         <n-switch v-model:value="autoScroll" size="small" @update:value="handleToggleAutoScroll" />
         <span>自动滚动</span>
