@@ -72,8 +72,9 @@ func (c *Controller) Test(ctx context.Context, _ *api.TestReq) (*api.TestRes, er
 	var input struct {
 		Channel string `json:"channel"`
 	}
-	if httpwire.DecodeJSON(httpwire.RestoreRawBody(ctx), &input) != nil || (input.Channel != "dingtalk" && input.Channel != "email") {
-		return nil, controller.Failure("bad_request", "请选择钉钉或邮件通道")
+	if httpwire.DecodeJSON(httpwire.RestoreRawBody(ctx), &input) != nil ||
+		(input.Channel != "dingtalk" && input.Channel != "email" && input.Channel != "wecom" && input.Channel != "feishu" && input.Channel != "webhook") {
+		return nil, controller.Failure("bad_request", "请选择有效的通知通道（钉钉、企业微信、飞书、通用 Webhook 或邮件）")
 	}
 	// 测试发送亦可能产生外部消息，限速且不接受任意临时目标。
 	c.mu.Lock()

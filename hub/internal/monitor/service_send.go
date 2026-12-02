@@ -20,6 +20,12 @@ func (s *Service) channel(ctx context.Context, kind string) (notify.ChannelConfi
 		return notify.ChannelConfig{Kind: kind, DingTalk: secrets.DingTalk}, nil
 	case "email":
 		return notify.ChannelConfig{Kind: kind, Email: emailConfig(data.Email, secrets.EmailPassword)}, nil
+	case "wecom":
+		return notify.ChannelConfig{Kind: kind, WeCom: secrets.WeCom}, nil
+	case "feishu":
+		return notify.ChannelConfig{Kind: kind, Feishu: secrets.Feishu}, nil
+	case "webhook":
+		return notify.ChannelConfig{Kind: kind, Webhook: secrets.Webhook}, nil
 	}
 	return notify.ChannelConfig{}, gerror.New("不支持的通知通道")
 }

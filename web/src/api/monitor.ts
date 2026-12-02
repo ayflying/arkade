@@ -13,6 +13,20 @@ export interface Config {
   excluded_containers: string[];
   dingtalk_enabled: boolean;
   email_enabled: boolean;
+  wecom_enabled?: boolean;
+  feishu_enabled?: boolean;
+  webhook_enabled?: boolean;
+}
+export interface WebhookChannelView {
+  webhook: string;
+  has_webhook: boolean;
+  has_secret: boolean;
+}
+export interface WebhookChannelInput {
+  webhook?: string;
+  secret?: string;
+  clear_webhook?: boolean;
+  clear_secret?: boolean;
 }
 export interface EmailView {
   host: string;
@@ -27,16 +41,22 @@ export interface ConfigView {
   version: number;
   config: Config;
   channels: {
-    dingtalk: { webhook: string; has_webhook: boolean; has_secret: boolean };
+    dingtalk: WebhookChannelView;
     email: EmailView;
+    wecom?: WebhookChannelView;
+    feishu?: WebhookChannelView;
+    webhook?: WebhookChannelView;
   };
 }
 export interface ConfigInput {
   version: number;
   config: Config;
   channels: {
-    dingtalk: { webhook?: string; secret?: string; clear_webhook?: boolean; clear_secret?: boolean };
+    dingtalk: WebhookChannelInput;
     email: Omit<EmailView, 'has_password'> & { password?: string; clear_password?: boolean };
+    wecom?: WebhookChannelInput;
+    feishu?: WebhookChannelInput;
+    webhook?: WebhookChannelInput;
   };
 }
 export interface Metric {
@@ -84,7 +104,7 @@ export interface Delivery {
   created_at: number;
 }
 export interface MonitorStatus { metrics: Metric[]; incidents: Incident[]; deliveries: Delivery[] }
-export type Channel = 'dingtalk' | 'email';
+export type Channel = 'dingtalk' | 'email' | 'wecom' | 'feishu' | 'webhook';
 export const getMonitorConfig = () => httpGet<ConfigView>('/monitor/config');
 export const saveMonitorConfig = (body: ConfigInput) => httpPut<ConfigView>('/monitor/config', body);
 export const testMonitorChannel = (channel: Channel) => httpPost<unknown>('/monitor/test', { channel });

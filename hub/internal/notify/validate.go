@@ -17,6 +17,18 @@ func ValidateChannel(cfg ChannelConfig) error {
 		if _, err := webhookURL(cfg.DingTalk.Webhook); err != nil {
 			return err
 		}
+	case "wecom":
+		if _, err := wecomWebhookURL(cfg.WeCom.Webhook); err != nil {
+			return err
+		}
+	case "feishu":
+		if _, err := feishuWebhookURL(cfg.Feishu.Webhook); err != nil {
+			return err
+		}
+	case "webhook":
+		if _, err := genericWebhookURL(cfg.Webhook.URL); err != nil {
+			return err
+		}
 	case "email":
 		c := cfg.Email
 		if c.Host == "" || len(c.Host) > 253 || strings.ContainsAny(c.Host, "/\\:@[]") || hasControl(c.Host) || strings.TrimSpace(c.Host) != c.Host {

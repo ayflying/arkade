@@ -137,6 +137,15 @@ func enabledChannels(c Config) []string {
 	if c.EmailEnabled {
 		out = append(out, "email")
 	}
+	if c.WeComEnabled {
+		out = append(out, "wecom")
+	}
+	if c.FeishuEnabled {
+		out = append(out, "feishu")
+	}
+	if c.WebhookEnabled {
+		out = append(out, "webhook")
+	}
 	return out
 }
 func (e *Engine) dispatch(ctx, notifyCtx context.Context, c Config, s *incidentState, ts int64) error {

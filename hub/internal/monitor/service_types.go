@@ -22,6 +22,9 @@ type EmailUpdate struct {
 type ChannelsUpdate struct {
 	DingTalk DingTalkUpdate `json:"dingtalk"`
 	Email    EmailUpdate    `json:"email"`
+	WeCom    DingTalkUpdate `json:"wecom"`
+	Feishu   DingTalkUpdate `json:"feishu"`
+	Webhook  DingTalkUpdate `json:"webhook"`
 }
 type Update struct {
 	Version  int64          `json:"version"`
@@ -45,6 +48,9 @@ type EmailView struct {
 type ChannelsView struct {
 	DingTalk DingTalkView `json:"dingtalk"`
 	Email    EmailView    `json:"email"`
+	WeCom    DingTalkView `json:"wecom"`
+	Feishu   DingTalkView `json:"feishu"`
+	Webhook  DingTalkView `json:"webhook"`
 }
 type ConfigView struct {
 	Version  int64        `json:"version"`
@@ -58,4 +64,7 @@ type storedConfig struct {
 type credentials struct {
 	DingTalk      notify.DingTalkConfig `json:"dingtalk"`
 	EmailPassword string                `json:"email_password"`
+	WeCom         notify.WeComConfig    `json:"wecom"`
+	Feishu        notify.FeishuConfig   `json:"feishu"`
+	Webhook       notify.WebhookConfig  `json:"webhook"`
 }

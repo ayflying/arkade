@@ -23,5 +23,5 @@ export function rateText(row: { at: number; rates_available: boolean }, rx: numb
   return row.rates_available ? `${bytesText(rx)}/s / ${bytesText(tx)}/s` : '速率暂不可用（需连续样本）';
 }
 export function labelText(value: string): string {
-  return ({ dingtalk: '钉钉', email: '邮件', active: '告警中', firing: '告警中', resolved: '已恢复', pending: '待处理', sent: '已发送', success: '成功', failed: '失败', recovery: '恢复', alert: '告警', cpu: 'CPU 超限', memory: '内存超限', offline: '服务器失联', unhealthy: '健康检查失败' } as Record<string, string>)[value] ?? value;
+  return ({ dingtalk: '钉钉', wecom: '企业微信', feishu: '飞书', webhook: '通用 Webhook', email: '邮件', active: '告警中', firing: '告警中', resolved: '已恢复', pending: '待处理', sent: '已发送', success: '成功', failed: '失败', recovery: '恢复', alert: '告警', cpu: 'CPU 超限', memory: '内存超限', offline: '服务器失联', unhealthy: '健康检查失败' } as Record<string, string>)[value] ?? value;
 }

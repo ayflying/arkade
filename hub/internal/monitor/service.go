@@ -88,7 +88,38 @@ func (s *Service) load(ctx context.Context) (store.MonitorConfig, storedConfig, 
 func configView(version int64, data storedConfig, secrets credentials) ConfigView {
 	email := data.Email
 	email.HasPassword = secrets.EmailPassword != ""
-	return ConfigView{Version: version, Config: data.Config, Channels: ChannelsView{DingTalk: DingTalkView{HasWebhook: secrets.DingTalk.Webhook != "", HasSecret: secrets.DingTalk.Secret != ""}, Email: email}}
+	return ConfigView{
+		Version: version,
+		Config:  data.Config,
+		Channels: ChannelsView{
+			DingTalk: DingTalkView{HasWebhook: secrets.DingTalk.Webhook != "", HasSecret: secrets.DingTalk.Secret != ""},
+			Email:    email,
+			WeCom:    DingTalkView{HasWebhook: secrets.WeCom.Webhook != ""},
+			Feishu:   DingTalkView{HasWebhook: secrets.Feishu.Webhook != "", HasSecret: secrets.Feishu.Secret != ""},
+			Webhook:  DingTalkView{HasWebhook: secrets.Webhook.URL != "", HasSecret: secrets.Webhook.Secret != ""},
+		},
+	}
+}
+
+// applyWebhookSecretUpdate 按统一安全规则合并地址与签名密钥：
+// 更换目标地址且未同步提供新密钥时自动清除旧密钥，避免把旧签名密钥发往新目标。
+func applyWebhookSecretUpdate(curURL, curSecret string, upd DingTalkUpdate, hasSecret bool) (string, string) {
+	if upd.ClearWebhook {
+		curURL = ""
+	}
+	if hasSecret && upd.ClearSecret {
+		curSecret = ""
+	}
+	if upd.Webhook != "" {
+		if hasSecret && upd.Webhook != curURL && upd.Secret == "" {
+			curSecret = ""
+		}
+		curURL = upd.Webhook
+	}
+	if hasSecret && upd.Secret != "" {
+		curSecret = upd.Secret
+	}
+	return curURL, curSecret
 }
 func (s *Service) Get(ctx context.Context) (ConfigView, error) {
 	row, data, secrets, err := s.load(ctx)
@@ -117,23 +148,11 @@ func (s *Service) Update(ctx context.Context, input Update) (ConfigView, error) 
 	if input.Version != row.Version {
 		return ConfigView{}, store.ErrConflict
 	}
-	d := input.Channels.DingTalk
+	secrets.DingTalk.Webhook, secrets.DingTalk.Secret = applyWebhookSecretUpdate(secrets.DingTalk.Webhook, secrets.DingTalk.Secret, input.Channels.DingTalk, true)
+	secrets.WeCom.Webhook, _ = applyWebhookSecretUpdate(secrets.WeCom.Webhook, "", input.Channels.WeCom, false)
+	secrets.Feishu.Webhook, secrets.Feishu.Secret = applyWebhookSecretUpdate(secrets.Feishu.Webhook, secrets.Feishu.Secret, input.Channels.Feishu, true)
+	secrets.Webhook.URL, secrets.Webhook.Secret = applyWebhookSecretUpdate(secrets.Webhook.URL, secrets.Webhook.Secret, input.Channels.Webhook, true)
 	e := input.Channels.Email
-	if d.ClearWebhook {
-		secrets.DingTalk.Webhook = ""
-	}
-	if d.ClearSecret {
-		secrets.DingTalk.Secret = ""
-	}
-	if d.Webhook != "" {
-		if d.Webhook != secrets.DingTalk.Webhook && d.Secret == "" {
-			secrets.DingTalk.Secret = ""
-		}
-		secrets.DingTalk.Webhook = d.Webhook
-	}
-	if d.Secret != "" {
-		secrets.DingTalk.Secret = d.Secret
-	}
 	// 密码绑定SMTP认证目标；不得把旧密码发送给管理员新指定的主机。
 	if secrets.EmailPassword != "" && !e.ClearPassword && e.Password == "" && (e.Host != previous.Email.Host || e.Port != previous.Email.Port || e.TLSMode != previous.Email.TLSMode || e.Username != previous.Email.Username) {
 		return ConfigView{}, gerror.New("更换SMTP主机、端口、安全模式或账号时必须重新填写密码或明确清除")
@@ -147,6 +166,21 @@ func (s *Service) Update(ctx context.Context, input Update) (ConfigView, error) 
 	data := storedConfig{Config: input.Config, Email: EmailView{Host: e.Host, Port: e.Port, TLSMode: e.TLSMode, Username: e.Username, From: e.From, To: e.To}}
 	if secrets.DingTalk.Webhook != "" || input.Config.DingTalkEnabled {
 		if err := notify.ValidateChannel(notify.ChannelConfig{Kind: "dingtalk", DingTalk: secrets.DingTalk}); err != nil {
+			return ConfigView{}, err
+		}
+	}
+	if secrets.WeCom.Webhook != "" || input.Config.WeComEnabled {
+		if err := notify.ValidateChannel(notify.ChannelConfig{Kind: "wecom", WeCom: secrets.WeCom}); err != nil {
+			return ConfigView{}, err
+		}
+	}
+	if secrets.Feishu.Webhook != "" || input.Config.FeishuEnabled {
+		if err := notify.ValidateChannel(notify.ChannelConfig{Kind: "feishu", Feishu: secrets.Feishu}); err != nil {
+			return ConfigView{}, err
+		}
+	}
+	if secrets.Webhook.URL != "" || input.Config.WebhookEnabled {
+		if err := notify.ValidateChannel(notify.ChannelConfig{Kind: "webhook", Webhook: secrets.Webhook}); err != nil {
 			return ConfigView{}, err
 		}
 	}

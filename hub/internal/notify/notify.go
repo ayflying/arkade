@@ -15,6 +15,9 @@ type ChannelConfig struct {
 	Kind     string         `json:"kind"`
 	DingTalk DingTalkConfig `json:"dingtalk"`
 	Email    EmailConfig    `json:"email"`
+	WeCom    WeComConfig    `json:"wecom"`
+	Feishu   FeishuConfig   `json:"feishu"`
+	Webhook  WebhookConfig  `json:"webhook"`
 }
 
 type DingTalkConfig struct {
@@ -64,10 +67,20 @@ func (s *DefaultSender) Send(ctx context.Context, cfg ChannelConfig, msg Message
 	if ctx.Err() != nil {
 		return gerror.Wrap(ctx.Err(), "通知已取消")
 	}
-	if cfg.Kind == "dingtalk" {
+	switch cfg.Kind {
+	case "dingtalk":
 		return s.sendDingTalk(ctx, cfg.DingTalk, msg)
+	case "email":
+		return s.sendEmail(ctx, cfg.Email, msg)
+	case "wecom":
+		return s.sendWeCom(ctx, cfg.WeCom, msg)
+	case "feishu":
+		return s.sendFeishu(ctx, cfg.Feishu, msg)
+	case "webhook":
+		return s.sendWebhook(ctx, cfg.Webhook, msg)
+	default:
+		return gerror.New("通知渠道类型无效")
 	}
-	return s.sendEmail(ctx, cfg.Email, msg)
 }
 
 // sendError 不携带原始网络/远端错误，防止 URL、口令或服务器回显泄漏。

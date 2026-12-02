@@ -22,6 +22,7 @@ test('默认规则、密钥不回填、空输入保持及 CAS 版本', () => {
     enabled: false, interval_seconds: 30, duration_seconds: 120, repeat_seconds: 1800,
     offline_seconds: 120, cpu_percent: 80, memory_percent: 80, recovery_notify: true,
     excluded_agents: [], excluded_containers: [], dingtalk_enabled: false, email_enabled: false,
+    wecom_enabled: false, feishu_enabled: false, webhook_enabled: false,
   });
   const draft = form.channelDraft(view);
   assert.equal(draft.webhook, '');

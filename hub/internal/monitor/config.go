@@ -16,6 +16,9 @@ type Config struct {
 	ExcludedContainers []string `json:"excluded_containers"`
 	DingTalkEnabled    bool     `json:"dingtalk_enabled"`
 	EmailEnabled       bool     `json:"email_enabled"`
+	WeComEnabled       bool     `json:"wecom_enabled"`
+	FeishuEnabled      bool     `json:"feishu_enabled"`
+	WebhookEnabled     bool     `json:"webhook_enabled"`
 }
 
 func DefaultConfig() Config {
