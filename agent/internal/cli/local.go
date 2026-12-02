@@ -14,7 +14,7 @@ import (
 // 输出刻意对齐 docker ps 的列顺序（CONTAINER ID / IMAGE / STATE / STATUS / PORTS / NAMES），
 // 运维在两套工具之间切换时不需要重新建立视觉映射。
 func cmdPS(args []string, stdout, stderr io.Writer) int {
-	setup, _, code, ok := prepareLocal(args, stderr, nil)
+	setup, _, code, ok := prepareLocalFn(args, stderr, nil)
 	if !ok {
 		return code
 	}
@@ -33,18 +33,7 @@ func cmdPS(args []string, stdout, stderr io.Writer) int {
 		return exitFail
 	}
 
-	if len(res.Containers) == 0 {
-		fmt.Fprintln(stdout, "本机没有容器。")
-		return exitOK
-	}
-
-	tw := newTabWriter(stdout)
-	fmt.Fprintln(tw, "CONTAINER ID\tIMAGE\tSTATE\tSTATUS\tPORTS\tNAMES")
-	for _, c := range res.Containers {
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n",
-			c.ID, c.Image, c.State, c.Status, emptyDash(c.Ports), c.Name)
-	}
-	_ = tw.Flush()
+	printContainerTable(stdout, res.Containers, "本机没有容器。")
 	return exitOK
 }
 

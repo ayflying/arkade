@@ -41,13 +41,17 @@ const (
 const usage = `arkade-agent —— Arkade 被管服务器上的代理程序
 
 用法：
-  arkade-agent run   [-c <config.toml>]   以服务模式运行（主动连回 Hub）
-  arkade-agent ps    [-c <config.toml>]   本地列出容器（不连 Hub）
-  arkade-agent start <id|name>            本地启动容器
-  arkade-agent stop  <id|name> [--force]  本地停止容器
-  arkade-agent logs  <id|name> [-n 100]   本地查看容器日志
-  arkade-agent info                       本地查看运行时信息
-  arkade-agent version                    打印版本
+  arkade-agent run     [-c <config.toml>]                        以服务模式运行（主动连回 Hub）
+  arkade-agent ps      [-c <config.toml>]                        本地列出容器（不连 Hub）
+  arkade-agent start   <id|name>                                 本地启动容器
+  arkade-agent stop    <id|name> [--force]                       本地停止容器
+  arkade-agent restart <id|name>                                 本地重启容器
+  arkade-agent rm      <id|name> [--force] [--volumes]           本地删除容器
+  arkade-agent logs    <id|name> [-n 200]                        本地查看容器日志
+  arkade-agent exec    <id|name> [-u user] [-w dir] -- <cmd...>  容器内一次性执行命令
+  arkade-agent compose <ls|ps|up|down|stop|restart|logs|backup>  本地管理已纳管编排
+  arkade-agent info                                              本地查看运行时信息
+  arkade-agent version                                           打印版本
 
 说明：
   本地子命令完全离线可用（决策 D-05），直接操作本机运行时；
@@ -92,8 +96,16 @@ func Main(args []string, stdout, stderr io.Writer) int {
 		return cmdContainerOp(rest, stdout, stderr, true)
 	case "stop":
 		return cmdContainerOp(rest, stdout, stderr, false)
+	case "restart":
+		return cmdRestart(rest, stdout, stderr)
+	case "rm", "remove":
+		return cmdRemove(rest, stdout, stderr)
 	case "logs":
 		return cmdLogs(rest, stdout, stderr)
+	case "exec":
+		return cmdExec(rest, stdout, stderr)
+	case "compose":
+		return cmdCompose(rest, stdout, stderr)
 	case "info":
 		return cmdInfo(rest, stdout, stderr)
 	case "version", "-v", "--version":
@@ -114,6 +126,10 @@ type localSetup struct {
 	registry *handler.Registry
 	cfg      config.Config
 }
+
+// prepareLocalFn 指向本地初始化实现；生产代码固定使用 prepareLocal，
+// 单元测试可替换为内存注册表，以完整验证参数解析、协议载荷与格式化输出。
+var prepareLocalFn = prepareLocal
 
 // prepareLocal 为本地子命令准备运行时与注册表。
 //

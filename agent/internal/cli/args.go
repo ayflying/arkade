@@ -40,6 +40,12 @@ func parseArgs(fs *flag.FlagSet, args []string) (*parsedArgs, error) {
 	pos := make([]string, 0, len(args))
 	for i := 0; i < len(args); i++ {
 		a := args[i]
+		// 遇到 "--" 后，后续全部参数按原样归入位置参数，不再当成 CLI 自身选项解析
+		// （例如 `arkade-agent exec web -- ls -la` 里的 -la 必须传给容器内命令）。
+		if a == "--" {
+			pos = append(pos, args[i+1:]...)
+			break
+		}
 		if !strings.HasPrefix(a, "-") || a == "-" {
 			pos = append(pos, a)
 			continue
