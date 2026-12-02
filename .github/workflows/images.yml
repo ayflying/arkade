@@ -14,11 +14,12 @@ permissions:
 
 concurrency:
   group: images-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false
+  # PR / 非默认分支自动取消过时构建；默认分支与发布标签保留不中断，避免镜像标签漏推。
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' && github.ref_type != 'tag' }}
 
 jobs:
   go-tests:
-    name: Go tests (${{ matrix.module }})
+    name: Go checks
     runs-on: ubuntu-latest
     # A clean container has no Docker CLI/daemon. Some existing tests require
     # Docker to be unavailable; compose lifecycle tests use their own fake CLI.
@@ -30,30 +31,39 @@ jobs:
           POSTGRES_USER: arkade_test
           POSTGRES_PASSWORD: arkade_ci_test_only
           POSTGRES_DB: postgres
+        # 临时测试库挂内存盘，消除高频 CREATE DATABASE checkpoint 的磁盘 fsync 延迟。
         options: >-
+          --tmpfs /var/lib/postgresql/data:rw,size=1g
           --health-cmd "pg_isready -U arkade_test -d postgres"
-          --health-interval 5s --health-timeout 3s --health-retries 10
+          --health-interval 2s --health-timeout 3s --health-retries 15
     env:
       CGO_ENABLED: '0'
+      GOMODCACHE: /go/pkg/mod
+      GOCACHE: /root/.cache/go-build
       ARKADE_TEST_PG_DSN: postgres://arkade_test:arkade_ci_test_only@postgres:5432/postgres?sslmode=disable
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        module: [protocol, agent, hub]
     steps:
       - uses: actions/checkout@v4
+      - name: Cache Go modules and build cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            /go/pkg/mod
+            /root/.cache/go-build
+          key: ${{ runner.os }}-go-${{ hashFiles('**/go.sum') }}
+          restore-keys: |
+            ${{ runner.os }}-go-
       # checkout 使用临时 HOME 配置信任目录；后续容器步骤须显式保留，
       # 否则 go build 的 VCS stamping 被 Git 所有权检查阻断。
       - name: Trust checkout directory for Go VCS metadata
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-      - name: Test and vet
-        working-directory: ${{ matrix.module }}
+      - name: Test and vet (protocol, agent, hub)
         run: |
-          go test ./... -count=1 -timeout=10m
-          go vet ./...
+          for mod in protocol agent hub; do
+            echo "=== Testing module: $mod ==="
+            (cd "$mod" && go test ./... -count=1 -timeout=10m && go vet ./...)
+          done
       - name: Guard PostgreSQL-only dependencies and pure-Go build
-        if: matrix.module == 'hub'
         working-directory: hub
         run: |
           # Test and vet 已用作业级 CGO_ENABLED=0 跑过完整的 PostgreSQL 集成测试。
