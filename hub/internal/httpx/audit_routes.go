@@ -142,13 +142,23 @@ var auditRoutes = map[string]auditRoute{
 	// 内容不进入审计；统一记录卷文件操作结果，不复制请求体。
 	"/api/agents/{agentID}/volume-files": {Action: "volume.files"},
 	// ---- 资源 ----
+	"/api/agents/{agentID}/images/{imageID}/tag": {
+		Action:      audit.ActionImageTag,
+		TargetParam: "imageID",
+	},
 	"/api/agents/{agentID}/images/{imageID}": {
 		Action:      audit.ActionImageRemove,
 		TargetParam: "imageID",
 	},
+	"/api/agents/{agentID}/networks": {
+		Action: audit.ActionNetworkCreate,
+	},
 	"/api/agents/{agentID}/networks/{networkID}": {
 		Action:      audit.ActionNetworkRemove,
 		TargetParam: "networkID",
+	},
+	"/api/agents/{agentID}/volumes": {
+		Action: audit.ActionVolumeCreate,
 	},
 	// 卷的参数名是 {name} 而不是 {volumeName}，与路由定义保持一致。
 	// 写错参数名的后果很隐蔽：chi.URLParam 取不到值会返回空串，

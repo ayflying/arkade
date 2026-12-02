@@ -38,6 +38,7 @@ import ImageTaskList from '@/components/image/ImageTaskList.vue'
 import ImagePullModal from '@/components/image/ImagePullModal.vue'
 import ImageImportModal from '@/components/image/ImageImportModal.vue'
 import ImageMigrateModal from '@/components/image/ImageMigrateModal.vue'
+import ImageTagModal from '@/components/image/ImageTagModal.vue'
 import { cancelImageTask, exportImage } from '@/api/imageTasks'
 import { deleteImage, listImages } from '@/api/resources'
 import { describeTargets, useBulkActions } from '@/composables/useBulkActions'
@@ -55,6 +56,12 @@ import { toastError, toastSuccess } from '@/utils/feedback'
 
 const { agentId, isOnline } = useCurrentAgent()
 const agentsStore = useAgentsStore()
+const tagShow = ref(false)
+const tagTarget = ref<ImageInfo | null>(null)
+function handleOpenTag(row: ImageInfo): void {
+  tagTarget.value = row
+  tagShow.value = true
+}
 
 const { items, loading, errorText, loaded, refresh } = useResourceList<ImageInfo>({
   load: async () => {
@@ -432,18 +439,28 @@ const columns = computed<DataTableColumns<ImageInfo>>(() => [
   {
     title: '操作',
     key: 'actions',
-    width: 140,
+    width: 190,
     fixed: 'right',
     render: (row) => {
-      // 悬空镜像没有可引用的 tag，无法导出/迁移（后端按 reference 定位）
+      // 悬空镜像没有可引用的 tag，无法导出/迁移（后端按 reference 定位），但仍可手动打标签挽救
       const hasReference = row.tags.length > 0
       const disableReason = !isOnline.value
         ? '服务器离线，无法操作'
         : !hasReference
-          ? '悬空镜像没有标签，无法按名称导出或迁移（可在清理里删除）'
+          ? '悬空镜像没有标签，无法按名称导出或迁移（可先打标签或在清理里删除）'
           : ''
 
       const buttons = [
+        h(
+          NButton,
+          {
+            size: 'tiny',
+            quaternary: true,
+            disabled: !isOnline.value,
+            onClick: () => handleOpenTag(row)
+          },
+          { default: () => '打标签' }
+        ),
         h(
           NButton,
           {
@@ -592,5 +609,12 @@ onMounted(() => {
     :agents="agentOptions"
     :online="isOnline"
     @submitted="handleSubmitted"
+  />
+  <image-tag-modal
+    v-model:show="tagShow"
+    :agent-id="agentId ?? ''"
+    :image-id="tagTarget?.id ?? ''"
+    :current-tags="tagTarget?.tags ?? []"
+    @tagged="refresh"
   />
 </template>

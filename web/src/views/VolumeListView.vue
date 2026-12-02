@@ -21,6 +21,7 @@ import { NButton, NTag } from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
 import AgentLabelList from '@/components/agent/AgentLabelList.vue'
 import ResourcePage from '@/components/resource/ResourcePage.vue'
+import VolumeCreateModal from '@/components/resource/VolumeCreateModal.vue'
 import { deleteVolume, listVolumes } from '@/api/resources'
 import { useBulkActions, describeTargets } from '@/composables/useBulkActions'
 import { useCurrentAgent } from '@/composables/useCurrentAgent'
@@ -32,6 +33,7 @@ import { toastError } from '@/utils/feedback'
 
 const { agentId, isOnline } = useCurrentAgent()
 const router = useRouter()
+const createShow = ref(false)
 
 /**
  * 打开某个卷的文件管理器。
@@ -400,8 +402,16 @@ onMounted(() => {
       >
         全选本页
       </n-button>
+      <n-button size="small" type="primary" :disabled="!isOnline" @click="createShow = true">
+        新建存储卷
+      </n-button>
     </template>
   </resource-page>
+  <volume-create-modal
+    v-model:show="createShow"
+    :agent-id="agentId ?? ''"
+    @created="refresh"
+  />
 </template>
 
 <!--

@@ -7,12 +7,51 @@
  * 删除类接口返回 204 无响应体，故返回 Promise<void>。
  */
 
-import { httpDelete, httpGet } from './request'
+import { httpDelete, httpGet, httpPost } from './request'
 import type {
   ImageListResponse,
   NetworkListResponse,
   VolumeListResponse
 } from '@/types/resource'
+
+export interface CreateNetworkPayload {
+  name: string
+  driver?: string
+  subnet?: string
+  gateway?: string
+  internal?: boolean
+  attachable?: boolean
+  labels?: Record<string, string>
+}
+
+export interface CreateNetworkResponse {
+  id: string
+  name: string
+  warning?: string
+}
+
+export interface CreateVolumePayload {
+  name: string
+  driver?: string
+  labels?: Record<string, string>
+}
+
+export interface CreateVolumeResponse {
+  name: string
+  driver: string
+  mountpoint?: string
+}
+
+export interface TagImagePayload {
+  repo: string
+  tag?: string
+}
+
+export interface TagImageResponse {
+  image_id: string
+  repo: string
+  tag: string
+}
 
 /** 拼出某台服务器的资源基础路径 */
 function resourceBase(agentId: string, resource: string): string {
@@ -35,9 +74,29 @@ export async function deleteImage(agentId: string, imageId: string, force = fals
   return httpDelete(`${resourceBase(agentId, 'images')}/${encodeURIComponent(imageId)}${query}`)
 }
 
+/** 为本地镜像添加新标签 */
+export async function tagImage(
+  agentId: string,
+  imageId: string,
+  payload: TagImagePayload
+): Promise<TagImageResponse> {
+  return httpPost<TagImageResponse>(
+    `${resourceBase(agentId, 'images')}/${encodeURIComponent(imageId)}/tag`,
+    payload
+  )
+}
+
 /** 列出网络 */
 export async function listNetworks(agentId: string, signal?: AbortSignal): Promise<NetworkListResponse> {
   return httpGet<NetworkListResponse>(resourceBase(agentId, 'networks'), { signal })
+}
+
+/** 创建容器网络 */
+export async function createNetwork(
+  agentId: string,
+  payload: CreateNetworkPayload
+): Promise<CreateNetworkResponse> {
+  return httpPost<CreateNetworkResponse>(resourceBase(agentId, 'networks'), payload)
 }
 
 /** 删除网络 */
@@ -48,6 +107,14 @@ export async function deleteNetwork(agentId: string, networkId: string): Promise
 /** 列出存储卷 */
 export async function listVolumes(agentId: string, signal?: AbortSignal): Promise<VolumeListResponse> {
   return httpGet<VolumeListResponse>(resourceBase(agentId, 'volumes'), { signal })
+}
+
+/** 创建存储卷 */
+export async function createVolume(
+  agentId: string,
+  payload: CreateVolumePayload
+): Promise<CreateVolumeResponse> {
+  return httpPost<CreateVolumeResponse>(resourceBase(agentId, 'volumes'), payload)
 }
 
 /** 删除存储卷（数据永久丢失，调用方必须二次确认） */

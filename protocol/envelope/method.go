@@ -82,13 +82,16 @@ const (
 	// 镜像
 	MethodImageList   = "image.list"   // 列出镜像
 	MethodImageRemove = "image.remove" // 删除镜像（危险操作）
+	MethodImageTag    = "image.tag"    // 为已有镜像添加新标签
 
 	// 网络
 	MethodNetworkList   = "network.list"   // 列出网络
+	MethodNetworkCreate = "network.create" // 创建容器网络
 	MethodNetworkRemove = "network.remove" // 删除网络（危险操作）
 
 	// 存储卷
 	MethodVolumeList   = "volume.list"   // 列出存储卷
+	MethodVolumeCreate = "volume.create" // 创建存储卷
 	MethodVolumeRemove = "volume.remove" // 删除存储卷（危险操作，数据丢失）
 
 	// 容器编排（docker compose）
@@ -219,9 +222,12 @@ const (
 
 	LocalMethodImageList     = MethodImageList
 	LocalMethodImageRemove   = MethodImageRemove
+	LocalMethodImageTag      = MethodImageTag
 	LocalMethodNetworkList   = MethodNetworkList
+	LocalMethodNetworkCreate = MethodNetworkCreate
 	LocalMethodNetworkRemove = MethodNetworkRemove
 	LocalMethodVolumeList    = MethodVolumeList
+	LocalMethodVolumeCreate  = MethodVolumeCreate
 	LocalMethodVolumeRemove  = MethodVolumeRemove
 
 	LocalMethodComposeList    = MethodComposeList

@@ -1,0 +1,49 @@
+package envelope
+
+// payload_resource_create.go 定义单机资源创建与基础编辑（新建网络 / 新建存储卷 / 镜像打标签）的协议载荷。
+
+// NetworkCreatePayload 是 network.create 的请求载荷。
+type NetworkCreatePayload struct {
+	Name       string            `json:"name"`
+	Driver     string            `json:"driver,omitempty"`
+	Subnet     string            `json:"subnet,omitempty"`
+	Gateway    string            `json:"gateway,omitempty"`
+	Internal   bool              `json:"internal,omitempty"`
+	Attachable bool              `json:"attachable,omitempty"`
+	Labels     map[string]string `json:"labels,omitempty"`
+}
+
+// NetworkCreateResult 是 network.create 的应答载荷。
+type NetworkCreateResult struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Warning string `json:"warning,omitempty"`
+}
+
+// VolumeCreatePayload 是 volume.create 的请求载荷。
+type VolumeCreatePayload struct {
+	Name   string            `json:"name"`
+	Driver string            `json:"driver,omitempty"`
+	Labels map[string]string `json:"labels,omitempty"`
+}
+
+// VolumeCreateResult 是 volume.create 的应答载荷。
+type VolumeCreateResult struct {
+	Name       string `json:"name"`
+	Driver     string `json:"driver"`
+	Mountpoint string `json:"mountpoint,omitempty"`
+}
+
+// ImageTagPayload 是 image.tag 的请求载荷。
+type ImageTagPayload struct {
+	ImageID string `json:"image_id"`
+	Repo    string `json:"repo"`
+	Tag     string `json:"tag,omitempty"`
+}
+
+// ImageTagResult 是 image.tag 的应答载荷。
+type ImageTagResult struct {
+	ImageID string `json:"image_id"`
+	Repo    string `json:"repo"`
+	Tag     string `json:"tag"`
+}

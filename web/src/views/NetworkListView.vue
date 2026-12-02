@@ -15,6 +15,7 @@ import { NButton, NTag } from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
 import AgentLabelList from '@/components/agent/AgentLabelList.vue'
 import ResourcePage from '@/components/resource/ResourcePage.vue'
+import NetworkCreateModal from '@/components/resource/NetworkCreateModal.vue'
 import { deleteNetwork, listNetworks } from '@/api/resources'
 import { describeTargets, useBulkActions } from '@/composables/useBulkActions'
 import { useCurrentAgent } from '@/composables/useCurrentAgent'
@@ -25,6 +26,7 @@ import { confirmAction } from '@/utils/confirm'
 import { toastError } from '@/utils/feedback'
 
 const { agentId, isOnline } = useCurrentAgent()
+const createShow = ref(false)
 
 /** Docker 内置网络名：这些是运行时自带的，删除必然失败 */
 const BUILTIN_NETWORKS = new Set(['bridge', 'host', 'none'])
@@ -313,6 +315,14 @@ onMounted(() => {
       >
         全选本页
       </n-button>
+      <n-button size="small" type="primary" :disabled="!isOnline" @click="createShow = true">
+        新建网络
+      </n-button>
     </template>
   </resource-page>
+  <network-create-modal
+    v-model:show="createShow"
+    :agent-id="agentId ?? ''"
+    @created="refresh"
+  />
 </template>

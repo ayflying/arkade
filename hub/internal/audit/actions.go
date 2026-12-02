@@ -78,7 +78,10 @@ const (
 	ActionImageMigrate  = "image.migrate"
 	ActionImageCancel   = "image.cancel"
 	ActionImageRemove   = "image.remove"
+	ActionImageTag      = "image.tag"
+	ActionNetworkCreate = "network.create"
 	ActionNetworkRemove = "network.remove"
+	ActionVolumeCreate  = "volume.create"
 	ActionVolumeRemove  = "volume.remove"
 	ActionVolumeFiles   = "volume.files"
 
@@ -182,7 +185,10 @@ var labels = map[string]string{
 	ActionImageMigrate:  "提交镜像迁移",
 	ActionImageCancel:   "取消镜像任务",
 	ActionImageRemove:   "删除镜像",
+	ActionImageTag:      "标记镜像标签",
+	ActionNetworkCreate: "创建网络",
 	ActionNetworkRemove: "删除网络",
+	ActionVolumeCreate:  "创建存储卷",
 	ActionVolumeRemove:  "删除存储卷",
 	ActionVolumeFiles:   "管理卷内文件",
 

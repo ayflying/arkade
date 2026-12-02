@@ -239,9 +239,12 @@ func registerAll(reg *Registry, rt runtime.Runtime, composeMgr *compose.Manager,
 	// 镜像 / 网络 / 存储卷：纯代理能力，只要有运行时就能提供。
 	reg.Register(envelope.MethodImageList, newImageListHandler(rt))
 	reg.Register(envelope.MethodImageRemove, newImageRemoveHandler(rt))
+	reg.Register(envelope.MethodImageTag, newImageTagHandler(rt))
 	reg.Register(envelope.MethodNetworkList, newNetworkListHandler(rt))
+	reg.Register(envelope.MethodNetworkCreate, newNetworkCreateHandler(rt))
 	reg.Register(envelope.MethodNetworkRemove, newNetworkRemoveHandler(rt))
 	reg.Register(envelope.MethodVolumeList, newVolumeListHandler(rt))
+	reg.Register(envelope.MethodVolumeCreate, newVolumeCreateHandler(rt))
 	reg.Register(envelope.MethodVolumeRemove, newVolumeRemoveHandler(rt))
 
 	// 镜像传输（拉取 / 导出 / 导入）：与编排完全无关，因此**必须注册在

@@ -396,12 +396,11 @@ func TestRegistryMethodsSorted(t *testing.T) {
 	reg := newTestRegistry(&fakeRuntime{})
 	methods := reg.Methods()
 	// 本测试的注册表不挂编排（composeMgr 为 nil），因此只应包含
-	// 容器 9 个（含 container.inspect / container.exec）+ 资源 6 个 +
-	// 卷文件 1 个 + 编排来源 1 个 + 自更新 1 个。
+	// 容器 9 个（含 container.inspect / container.exec）+ 资源 9 个（含 network.create / volume.create / image.tag）+
+	// 卷文件 1 个 + 编排来源 1 个 + 自更新 1 个 + runtime.info 1 个，共 22 个。
 	// 编排方法数由 compose 专项测试验证，这里固定数字是为了让
 	// "悄悄多注册/漏注册一个方法"能被立刻发现。
-	// 不传 composeMgr 时编排方法整组不注册，因此这里是 19。
-	const wantCount = 19
+	const wantCount = 22
 	if len(methods) != wantCount {
 		t.Fatalf("注册方法数 = %d，期望 %d: %v", len(methods), wantCount, methods)
 	}
