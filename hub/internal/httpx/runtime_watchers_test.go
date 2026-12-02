@@ -24,8 +24,8 @@ func TestRuntimeWatcherCloseHookPrecedesStorageAndRetries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 编排watcher、审计清理、监控引擎、监控历史清理均须在存储关闭前停止。
-	if len(app.backgroundClose) != 4 {
+	// 编排watcher、审计清理、监控引擎、编排定时备份调度器、监控历史清理均须在存储关闭前停止。
+	if len(app.backgroundClose) != 5 {
 		t.Fatalf("route controller close hook missing: %d", len(app.backgroundClose))
 	}
 	original := app.backgroundClose[0]
