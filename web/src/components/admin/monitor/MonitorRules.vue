@@ -20,6 +20,7 @@ const times = [
       </n-form-item>
       <n-form-item label="CPU 告警阈值（%，一个核为 100%）"><n-input-number v-model:value="config.cpu_percent" :min="0.01" :max="12800" :disabled="disabled" /></n-form-item>
       <n-form-item label="内存告警阈值（%）"><n-input-number v-model:value="config.memory_percent" :min="0.01" :max="100" :disabled="disabled" /></n-form-item>
+      <n-form-item label="宿主机磁盘告警阈值（%，0 为关闭）"><n-input-number :value="config.disk_percent ?? 0" @update:value="(v) => { config.disk_percent = v ?? 0 }" :min="0" :max="100" :disabled="disabled" /></n-form-item>
     </div>
     <n-form-item><n-checkbox v-model:checked="config.recovery_notify" :disabled="disabled">恢复后发送通知</n-checkbox></n-form-item>
     <n-form-item label="排除服务器 ID（输入后按回车）"><n-dynamic-tags v-model:value="config.excluded_agents" :disabled="disabled" /></n-form-item>

@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"sort"
 	"strings"
@@ -22,10 +23,11 @@ import (
 // 生产调用方总是提供非 nil 值——"没有接管任何项目"必须表达成空集合，
 // 否则会退化成把整台宿主的容器都采一遍。
 type Agent struct {
-	ID, Name string
-	Online   bool
-	LastSeen int64
-	Projects []string
+	ID, Name    string
+	Online      bool
+	LastSeen    int64
+	Projects    []string
+	HostMetrics *envelope.HostMetrics
 }
 type Source interface {
 	Agents(context.Context) ([]Agent, error)
@@ -307,7 +309,7 @@ func (e *Engine) Tick(ctx context.Context) error {
 		}
 	}
 	for key, s := range e.states {
-		if excludedKeys[metricKey(s.Incident.AgentID, s.Incident.ContainerID)] || !c.Enabled || contains(c.ExcludedAgents, s.Incident.AgentID) || contains(c.ExcludedContainers, s.Incident.ContainerID) || e.suppressed(s.Incident.AgentID, s.Incident.ContainerID, now) || (s.Incident.Kind == "cpu" && c.CPUPercent <= 0) || (s.Incident.Kind == "memory" && c.MemoryPercent <= 0) {
+		if excludedKeys[metricKey(s.Incident.AgentID, s.Incident.ContainerID)] || !c.Enabled || contains(c.ExcludedAgents, s.Incident.AgentID) || contains(c.ExcludedContainers, s.Incident.ContainerID) || e.suppressed(s.Incident.AgentID, s.Incident.ContainerID, now) || (s.Incident.Kind == "cpu" && c.CPUPercent <= 0) || (s.Incident.Kind == "memory" && c.MemoryPercent <= 0) || (s.Incident.Kind == "host_disk" && c.DiskPercent <= 0) {
 			if err = e.closeSilently(ctx, key, ts); err != nil {
 				return err
 			}
@@ -371,6 +373,17 @@ func (e *Engine) Tick(ctx context.Context) error {
 		if c.Enabled {
 			if err = e.evaluate(ctx, c, a.ID, "", "offline", false, true, "Agent 已恢复连接", ts, true); err != nil {
 				return err
+			}
+			if c.DiskPercent > 0 {
+				var pct float64
+				avail := a.HostMetrics != nil && a.HostMetrics.Disk != nil && a.HostMetrics.Disk.TotalBytes > 0
+				if avail {
+					pct = float64(a.HostMetrics.Disk.UsedBytes) * 100 / float64(a.HostMetrics.Disk.TotalBytes)
+				}
+				detail := fmt.Sprintf("宿主机磁盘使用率 %.1f%%（阈值 %.1f%%）", pct, c.DiskPercent)
+				if err = e.evaluate(ctx, c, a.ID, "", "host_disk", avail && pct >= c.DiskPercent, avail, detail, ts, false); err != nil {
+					return err
+				}
 			}
 		}
 		result, collected := results[a.ID]

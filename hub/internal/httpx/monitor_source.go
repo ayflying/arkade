@@ -37,7 +37,13 @@ func (s *monitorSource) Agents(ctx context.Context) ([]monitor.Agent, error) {
 			// 空切片与 nil 在协议里含义不同：nil 是"不限定范围"。
 			projects = []string{}
 		}
-		out = append(out, monitor.Agent{ID: rec.ID, Name: rec.Name, Online: online, LastSeen: rec.LastSeen, Projects: projects})
+		var hostMetrics *envelope.HostMetrics
+		if online {
+			if h := s.registry.Health(rec.ID); h != nil {
+				hostMetrics = h.HostMetrics
+			}
+		}
+		out = append(out, monitor.Agent{ID: rec.ID, Name: rec.Name, Online: online, LastSeen: rec.LastSeen, Projects: projects, HostMetrics: hostMetrics})
 	}
 	return out, nil
 }

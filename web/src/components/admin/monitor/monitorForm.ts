@@ -97,6 +97,7 @@ export function configIssue(config: Config, draft: ChannelDraft): string {
   }
   if (!Number.isFinite(config.cpu_percent) || config.cpu_percent <= 0 || config.cpu_percent > 12800) return 'CPU 阈值必须大于 0 且不超过 12800%（一个核为 100%）';
   if (!Number.isFinite(config.memory_percent) || config.memory_percent <= 0 || config.memory_percent > 100) return '内存阈值必须大于 0 且不超过 100%';
+  if (config.disk_percent !== undefined && (!Number.isFinite(config.disk_percent) || config.disk_percent < 0 || config.disk_percent > 100)) return '宿主机磁盘告警阈值必须在 0（关闭）到 100% 之间';
   if (!Number.isInteger(draft.email.port) || draft.email.port < 1 || draft.email.port > 65535) return 'SMTP 端口必须在 1–65535 之间';
   if (config.dingtalk_enabled && (draft.clear_webhook || (!draft.webhook.trim() && !draft.has_webhook))) return '启用钉钉通知前请配置机器人地址';
   if (config.wecom_enabled && (draft.wecom.clear_webhook || (!draft.wecom.webhook.trim() && !draft.wecom.has_webhook))) return '启用企业微信通知前请配置机器人地址';

@@ -11,6 +11,7 @@ type Config struct {
 	OfflineSeconds     int      `json:"offline_seconds"`
 	CPUPercent         float64  `json:"cpu_percent"`
 	MemoryPercent      float64  `json:"memory_percent"`
+	DiskPercent        float64  `json:"disk_percent,omitempty"`
 	RecoveryNotify     bool     `json:"recovery_notify"`
 	ExcludedAgents     []string `json:"excluded_agents"`
 	ExcludedContainers []string `json:"excluded_containers"`
@@ -36,6 +37,9 @@ func ValidateConfig(c Config) error {
 	}
 	if c.CPUPercent <= 0 || c.CPUPercent > 12800 || c.MemoryPercent <= 0 || c.MemoryPercent > 100 {
 		return gerror.New("CPU阈值必须为0到12800之间，内存阈值必须为0到100之间")
+	}
+	if c.DiskPercent < 0 || c.DiskPercent > 100 {
+		return gerror.New("宿主机磁盘告警阈值必须为0（关闭）到100之间")
 	}
 	if len(c.ExcludedAgents) > 2000 || len(c.ExcludedContainers) > 2000 {
 		return gerror.New("排除列表不能超过2000项")

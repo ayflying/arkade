@@ -8,6 +8,7 @@ export interface Config {
   offline_seconds: number;
   cpu_percent: number;
   memory_percent: number;
+  disk_percent?: number;
   recovery_notify: boolean;
   excluded_agents: string[];
   excluded_containers: string[];
