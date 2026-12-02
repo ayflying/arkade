@@ -30,6 +30,23 @@ export interface CreateNetworkResponse {
   warning?: string
 }
 
+export interface ConnectNetworkPayload {
+  container_id: string
+  aliases?: string[]
+  ipv4_address?: string
+}
+
+export interface DisconnectNetworkPayload {
+  container_id: string
+  force?: boolean
+}
+
+export interface NetworkAttachResponse {
+  network_id: string
+  container_id: string
+  connected: boolean
+}
+
 export interface CreateVolumePayload {
   name: string
   driver?: string
@@ -102,6 +119,30 @@ export async function createNetwork(
 /** 删除网络 */
 export async function deleteNetwork(agentId: string, networkId: string): Promise<void> {
   return httpDelete(`${resourceBase(agentId, 'networks')}/${encodeURIComponent(networkId)}`)
+}
+
+/** 将容器接入指定网络 */
+export async function connectNetwork(
+  agentId: string,
+  networkId: string,
+  payload: ConnectNetworkPayload
+): Promise<NetworkAttachResponse> {
+  return httpPost<NetworkAttachResponse>(
+    `${resourceBase(agentId, 'networks')}/${encodeURIComponent(networkId)}/connect`,
+    payload
+  )
+}
+
+/** 将容器从指定网络断开 */
+export async function disconnectNetwork(
+  agentId: string,
+  networkId: string,
+  payload: DisconnectNetworkPayload
+): Promise<NetworkAttachResponse> {
+  return httpPost<NetworkAttachResponse>(
+    `${resourceBase(agentId, 'networks')}/${encodeURIComponent(networkId)}/disconnect`,
+    payload
+  )
 }
 
 /** 列出存储卷 */

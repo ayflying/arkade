@@ -15,6 +15,8 @@ import type { Agent } from '@/types/agent'
 import { isAgentOnline } from '@/utils/agentAction'
 
 export const CAP_NETWORK_CREATE = 'network.create'
+export const CAP_NETWORK_CONNECT = 'network.connect'
+export const CAP_NETWORK_DISCONNECT = 'network.disconnect'
 export const CAP_VOLUME_CREATE = 'volume.create'
 export const CAP_IMAGE_TAG = 'image.tag'
 export const CAP_COMPOSE_BACKUP_LIST = 'compose.backup.list'

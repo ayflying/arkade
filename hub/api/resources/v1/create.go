@@ -59,3 +59,34 @@ type TagImageRes struct {
 	Repo    string `json:"repo"`
 	Tag     string `json:"tag"`
 }
+
+// ConnectNetworkReq 将容器接入指定网络。
+type ConnectNetworkReq struct {
+	g.Meta    `path:"/api/agents/{agentID}/networks/{networkID}/connect" method:"post" tags:"Resources"`
+	AgentID   string `json:"-" in:"path"`
+	NetworkID string `json:"-" in:"path"`
+}
+
+type ConnectNetworkInput struct {
+	ContainerID string   `json:"container_id"`
+	Aliases     []string `json:"aliases,omitempty"`
+	IPv4Address string   `json:"ipv4_address,omitempty"`
+}
+
+// DisconnectNetworkReq 将容器从指定网络断开。
+type DisconnectNetworkReq struct {
+	g.Meta    `path:"/api/agents/{agentID}/networks/{networkID}/disconnect" method:"post" tags:"Resources"`
+	AgentID   string `json:"-" in:"path"`
+	NetworkID string `json:"-" in:"path"`
+}
+
+type DisconnectNetworkInput struct {
+	ContainerID string `json:"container_id"`
+	Force       bool   `json:"force,omitempty"`
+}
+
+type NetworkAttachRes struct {
+	NetworkID   string `json:"network_id"`
+	ContainerID string `json:"container_id"`
+	Connected   bool   `json:"connected"`
+}

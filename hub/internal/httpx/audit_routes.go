@@ -154,6 +154,14 @@ var auditRoutes = map[string]auditRoute{
 	"/api/agents/{agentID}/networks": {
 		Action: audit.ActionNetworkCreate,
 	},
+	"/api/agents/{agentID}/networks/{networkID}/connect": {
+		Action:      audit.ActionNetworkConnect,
+		TargetParam: "networkID",
+	},
+	"/api/agents/{agentID}/networks/{networkID}/disconnect": {
+		Action:      audit.ActionNetworkDisconnect,
+		TargetParam: "networkID",
+	},
 	"/api/agents/{agentID}/networks/{networkID}": {
 		Action:      audit.ActionNetworkRemove,
 		TargetParam: "networkID",

@@ -85,9 +85,11 @@ const (
 	MethodImageTag    = "image.tag"    // 为已有镜像添加新标签
 
 	// 网络
-	MethodNetworkList   = "network.list"   // 列出网络
-	MethodNetworkCreate = "network.create" // 创建容器网络
-	MethodNetworkRemove = "network.remove" // 删除网络（危险操作）
+	MethodNetworkList       = "network.list"       // 列出网络
+	MethodNetworkCreate     = "network.create"     // 创建容器网络
+	MethodNetworkRemove     = "network.remove"     // 删除网络（危险操作）
+	MethodNetworkConnect    = "network.connect"    // 将容器接入指定网络
+	MethodNetworkDisconnect = "network.disconnect" // 将容器从指定网络断开
 
 	// 存储卷
 	MethodVolumeList   = "volume.list"   // 列出存储卷
@@ -223,9 +225,11 @@ const (
 	LocalMethodImageList     = MethodImageList
 	LocalMethodImageRemove   = MethodImageRemove
 	LocalMethodImageTag      = MethodImageTag
-	LocalMethodNetworkList   = MethodNetworkList
-	LocalMethodNetworkCreate = MethodNetworkCreate
-	LocalMethodNetworkRemove = MethodNetworkRemove
+	LocalMethodNetworkList       = MethodNetworkList
+	LocalMethodNetworkCreate     = MethodNetworkCreate
+	LocalMethodNetworkRemove     = MethodNetworkRemove
+	LocalMethodNetworkConnect    = MethodNetworkConnect
+	LocalMethodNetworkDisconnect = MethodNetworkDisconnect
 	LocalMethodVolumeList    = MethodVolumeList
 	LocalMethodVolumeCreate  = MethodVolumeCreate
 	LocalMethodVolumeRemove  = MethodVolumeRemove

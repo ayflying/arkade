@@ -26,6 +26,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { NAlert, NButton, NPopconfirm, NSpace, NSpin, NTabPane, NTabs, NTooltip } from 'naive-ui'
 import PageHeader from '@/components/common/PageHeader.vue'
 import ContainerDetailFacts from '@/components/container/ContainerDetailFacts.vue'
+import ContainerNetworksCard from '@/components/container/ContainerNetworksCard.vue'
 import ContainerDetailMetrics from '@/components/container/ContainerDetailMetrics.vue'
 import ContainerMetricHistory from '@/components/container/ContainerMetricHistory.vue'
 import ContainerMountsTable from '@/components/container/ContainerMountsTable.vue'
@@ -448,6 +449,16 @@ watch(
           :forbidden="forbidden"
           :agent-id="agentId"
           :direct-address="directAddress"
+        />
+        <container-networks-card
+          v-if="!forbidden && detail !== null"
+          :agent-id="agentId"
+          :container-id="metricContainerId"
+          :agent="agent"
+          :networks="detail.networks"
+          :network-mode="detail.network_mode"
+          :disabled="acting"
+          @changed="refresh"
         />
       </n-tab-pane>
 

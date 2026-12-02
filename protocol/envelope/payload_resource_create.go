@@ -47,3 +47,25 @@ type ImageTagResult struct {
 	Repo    string `json:"repo"`
 	Tag     string `json:"tag"`
 }
+
+// NetworkConnectPayload 是 network.connect 的请求载荷。
+type NetworkConnectPayload struct {
+	NetworkID   string   `json:"network_id"`
+	ContainerID string   `json:"container_id"`
+	Aliases     []string `json:"aliases,omitempty"`
+	IPv4Address string   `json:"ipv4_address,omitempty"`
+}
+
+// NetworkDisconnectPayload 是 network.disconnect 的请求载荷。
+type NetworkDisconnectPayload struct {
+	NetworkID   string `json:"network_id"`
+	ContainerID string `json:"container_id"`
+	Force       bool   `json:"force,omitempty"`
+}
+
+// NetworkAttachResult 是 network.connect / network.disconnect 的应答载荷。
+type NetworkAttachResult struct {
+	NetworkID   string `json:"network_id"`
+	ContainerID string `json:"container_id"`
+	Connected   bool   `json:"connected"`
+}

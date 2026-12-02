@@ -34,3 +34,21 @@ func (o *Ops) TagImage(ctx context.Context, agentID string, req envelope.ImageTa
 	}
 	return out, nil
 }
+
+// ConnectNetwork 将指定容器接入目标网络。
+func (o *Ops) ConnectNetwork(ctx context.Context, agentID string, req envelope.NetworkConnectPayload) (envelope.NetworkAttachResult, *ConnError) {
+	var out envelope.NetworkAttachResult
+	if cerr := o.callInto(ctx, agentID, envelope.MethodNetworkConnect, req, &out); cerr != nil {
+		return out, cerr
+	}
+	return out, nil
+}
+
+// DisconnectNetwork 将指定容器从目标网络断开。
+func (o *Ops) DisconnectNetwork(ctx context.Context, agentID string, req envelope.NetworkDisconnectPayload) (envelope.NetworkAttachResult, *ConnError) {
+	var out envelope.NetworkAttachResult
+	if cerr := o.callInto(ctx, agentID, envelope.MethodNetworkDisconnect, req, &out); cerr != nil {
+		return out, cerr
+	}
+	return out, nil
+}

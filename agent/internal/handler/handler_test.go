@@ -400,7 +400,7 @@ func TestRegistryMethodsSorted(t *testing.T) {
 	// 卷文件 1 个 + 编排来源 1 个 + 自更新 1 个 + runtime.info 1 个，共 22 个。
 	// 编排方法数由 compose 专项测试验证，这里固定数字是为了让
 	// "悄悄多注册/漏注册一个方法"能被立刻发现。
-	const wantCount = 22
+	const wantCount = 24
 	if len(methods) != wantCount {
 		t.Fatalf("注册方法数 = %d，期望 %d: %v", len(methods), wantCount, methods)
 	}

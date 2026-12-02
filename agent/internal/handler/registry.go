@@ -243,6 +243,8 @@ func registerAll(reg *Registry, rt runtime.Runtime, composeMgr *compose.Manager,
 	reg.Register(envelope.MethodNetworkList, newNetworkListHandler(rt))
 	reg.Register(envelope.MethodNetworkCreate, newNetworkCreateHandler(rt))
 	reg.Register(envelope.MethodNetworkRemove, newNetworkRemoveHandler(rt))
+	reg.Register(envelope.MethodNetworkConnect, newNetworkConnectHandler(rt))
+	reg.Register(envelope.MethodNetworkDisconnect, newNetworkDisconnectHandler(rt))
 	reg.Register(envelope.MethodVolumeList, newVolumeListHandler(rt))
 	reg.Register(envelope.MethodVolumeCreate, newVolumeCreateHandler(rt))
 	reg.Register(envelope.MethodVolumeRemove, newVolumeRemoveHandler(rt))
