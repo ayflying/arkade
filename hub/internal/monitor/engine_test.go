@@ -348,3 +348,16 @@ func TestRatesResetAndAgentTimestampIgnored(t *testing.T) {
 		t.Fatal("counter reset produced rate")
 	}
 }
+
+func TestMetricsReporterCalledEvenWhenAlertsDisabled(t *testing.T) {
+	e, _, c, _, _ := fixture(t)
+	c.Enabled = false
+	var reported []Metric
+	e.SetMetricsReporter(func(items []Metric) {
+		reported = append(reported, items...)
+	})
+	tick(t, e)
+	if len(reported) != 1 || reported[0].ContainerID != "c" {
+		t.Fatalf("期望告警关闭时仍上报新鲜容器指标，实际: %+v", reported)
+	}
+}

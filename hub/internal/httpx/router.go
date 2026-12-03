@@ -51,13 +51,15 @@ import (
 	registrysvc "arkade/hub/internal/service/registry"
 	"arkade/hub/internal/stackmigrate"
 	"arkade/hub/internal/store"
+	"arkade/hub/internal/telemetry"
 )
 
 // Deps 是路由装配所需依赖，集中传入便于测试替换。
 type Deps struct {
-	MonitorService  *monitor.Service
-	MonitorEngine   *monitor.Engine
-	RegistryService *registrysvc.Service
+	MonitorService   *monitor.Service
+	MonitorEngine    *monitor.Engine
+	TelemetryService *telemetry.Service
+	RegistryService  *registrysvc.Service
 	AutoAdopt       *autoAdopter
 	ImageTasks     *imagetask.Manager
 	Log            *slog.Logger

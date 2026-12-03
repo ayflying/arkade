@@ -87,6 +87,7 @@ type Engine struct {
 	suppressions     map[string]time.Time
 	metrics          metricCache
 	staleAfter       atomic.Int64
+	metricsReporter  func([]Metric)
 }
 
 func NewEngine(db *store.DB, source Source, getConfig func(context.Context) (Config, error), notify func(context.Context, Event) error, log *slog.Logger) *Engine {
@@ -189,6 +190,14 @@ func (e *Engine) suppressed(agent, container string, now time.Time) bool {
 	return false
 }
 func (e *Engine) Metrics() []Metric { return e.metrics.list() }
+
+// SetMetricsReporter 注册容器指标采集回调，在每轮 Tick 采纳新鲜样本后调用。
+// 回调实现必须是非阻塞的，不能拖慢监控采集和告警评估。
+func (e *Engine) SetMetricsReporter(fn func([]Metric)) {
+	e.lifeMu.Lock()
+	e.metricsReporter = fn
+	e.lifeMu.Unlock()
+}
 func durationSeconds(value int) int64 {
 	if value < 0 {
 		return 120
@@ -331,6 +340,7 @@ func (e *Engine) Tick(ctx context.Context) error {
 	results := e.collect(collectionCtx, agents, c)
 	collectionCancel()
 	active := make(map[string]bool, len(agents))
+	var freshMetrics []Metric
 	for _, a := range agents {
 		if err = ctx.Err(); err != nil {
 			return err
@@ -397,6 +407,7 @@ func (e *Engine) Tick(ctx context.Context) error {
 			accepted := e.cacheSnapshot(a, snapshot, c, result.receivedAt)
 			// 历史与告警是两条路径：告警关闭时也记录，采集失败时只留空洞。
 			e.persistHistory(ctx, accepted, result.receivedAt)
+			freshMetrics = append(freshMetrics, accepted...)
 		} else {
 			e.metrics.markStale(a.ID, nil)
 		}
@@ -456,6 +467,12 @@ func (e *Engine) Tick(ctx context.Context) error {
 	}
 	e.metrics.retainAgents(active)
 	e.metrics.prune(now.Add(-24 * time.Hour).Unix())
+	e.lifeMu.Lock()
+	reporter := e.metricsReporter
+	e.lifeMu.Unlock()
+	if reporter != nil && len(freshMetrics) > 0 {
+		reporter(freshMetrics)
+	}
 	if !c.Enabled {
 		return nil
 	}

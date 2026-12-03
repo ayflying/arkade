@@ -147,6 +147,10 @@ const (
 	ActionRegistryUpdate = "registry.update"
 	ActionRegistryDelete = "registry.delete"
 	ActionRegistryUse    = "registry.use"
+
+	// 可观测性（OpenTelemetry OTLP/HTTP）上报配置。
+	// 请求体中的 Authorization 鉴权头永不进审计，只记录修改事件。
+	ActionTelemetryUpdate = "telemetry.update"
 )
 
 // 结果取值。
@@ -230,6 +234,8 @@ var labels = map[string]string{
 	ActionRegistryUpdate: "修改镜像仓库",
 	ActionRegistryDelete: "删除镜像仓库",
 	ActionRegistryUse:    "使用镜像仓库凭据",
+
+	ActionTelemetryUpdate: "修改可观测性上报配置",
 }
 
 // ActionLabel 返回动作的中文名。

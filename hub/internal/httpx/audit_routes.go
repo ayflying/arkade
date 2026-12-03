@@ -262,6 +262,10 @@ var auditRoutes = map[string]auditRoute{
 	"/api/monitor/config": {Action: audit.ActionMonitorUpdate},
 	"/api/monitor/test":   {Action: audit.ActionMonitorTest},
 
+	// ---- 可观测性（OTLP/HTTP）上报配置 ----
+	// 请求体里的 Authorization 鉴权头绝不进入审计，只记录配置变更动作。
+	"/api/telemetry/config": {Action: audit.ActionTelemetryUpdate},
+
 	// ---- 镜像仓库统一授权 ----
 	// 仓库密码/访问令牌永不进审计，只记录创建/修改/删除事件。
 	"/api/settings/registries": {Action: audit.ActionRegistryCreate},

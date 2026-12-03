@@ -21,6 +21,7 @@ import (
 	"arkade/hub/internal/monitor"
 	registrysvc "arkade/hub/internal/service/registry"
 	"arkade/hub/internal/stackmigrate"
+	"arkade/hub/internal/telemetry"
 )
 
 // newRouteGuardServer 构造包含全部路由模块的 ghttp.Server，不依赖实时 PostgreSQL。
@@ -38,9 +39,10 @@ func newRouteGuardServer(t *testing.T) *ghttp.Server {
 		Registry:       reg,
 		Ops:            agentlink.NewOps(reg),
 		StackMigrate:   stackmigrate.New(newHTTPMigrateBackend()),
-		MonitorService:  &monitor.Service{},
-		MonitorEngine:   &monitor.Engine{},
-		RegistryService: &registrysvc.Service{},
+		MonitorService:   &monitor.Service{},
+		MonitorEngine:    &monitor.Engine{},
+		TelemetryService: &telemetry.Service{},
+		RegistryService:  &registrysvc.Service{},
 		Identity:        &identityServices{},
 		HubVersion:     "test",
 	})

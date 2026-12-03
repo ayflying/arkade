@@ -5,6 +5,7 @@ import MonitorSettings from '@/components/admin/monitor/MonitorSettings.vue';
 import SystemSettingsForm from '@/components/admin/SystemSettingsForm.vue';
 import ProviderSettings from '@/components/admin/ProviderSettings.vue';
 import RegistrySettings from '@/components/admin/RegistrySettings.vue';
+import TelemetrySettings from '@/components/admin/TelemetrySettings.vue';
 
 const activeTab = ref('basic');
 </script>
@@ -24,6 +25,9 @@ const activeTab = ref('basic');
         </n-tab-pane>
         <n-tab-pane name="registries" tab="镜像仓库" display-directive="if">
           <registry-settings v-if="activeTab === 'registries'" />
+        </n-tab-pane>
+        <n-tab-pane name="telemetry" tab="可观测性上报" display-directive="if">
+          <telemetry-settings v-if="activeTab === 'telemetry'" />
         </n-tab-pane>
       </n-tabs>
     </n-card>

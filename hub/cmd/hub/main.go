@@ -20,6 +20,7 @@ import (
 	"arkade/agent/embedded"
 	"arkade/hub/internal/config"
 	"arkade/hub/internal/httpx"
+	"arkade/hub/internal/telemetry"
 )
 
 // version 在构建时通过 -ldflags "-X main.version=..." 注入。
@@ -130,7 +131,7 @@ func newLogger(level string) *slog.Logger {
 	default:
 		lv = slog.LevelInfo
 	}
-	return slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: lv}))
+	return slog.New(telemetry.NewDynamicHandler(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: lv})))
 }
 
 // writeTemplate 写出配置模板，方便首次部署时直接改。

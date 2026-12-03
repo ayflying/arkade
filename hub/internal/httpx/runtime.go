@@ -25,6 +25,7 @@ import (
 	"arkade/hub/internal/service/stackmigration"
 	"arkade/hub/internal/stackmigrate"
 	"arkade/hub/internal/store"
+	"arkade/hub/internal/telemetry"
 	"arkade/hub/internal/user"
 )
 
@@ -43,6 +44,7 @@ type App struct {
 	imageTasks      *imagetask.Manager
 	migrations      *stackmigrate.Manager
 	autoAdopt       *autoAdopter
+	telemetrySvc    *telemetry.Service
 	backgroundClose []func(context.Context) error
 	localExecutor   *embedded.Executor
 }
@@ -117,12 +119,31 @@ func NewApp(ctx context.Context, cfg config.Config, log *slog.Logger, version st
 		_ = db.Close()
 		return nil, err
 	}
-	localExecutor, err := newLocalExecutor(ctx, cfg, db, reg, log, version)
+	var dynHandler *telemetry.DynamicHandler
+	if log != nil {
+		dynHandler, _ = log.Handler().(*telemetry.DynamicHandler)
+	}
+	telemetryService, err := telemetry.NewService(db, monitorKey, dynHandler, version)
 	if err != nil {
 		_ = db.Close()
 		return nil, err
 	}
+	if err := telemetryService.ApplyStored(ctx); err != nil {
+		// 可观测性初始化失败只记本地警告，绝不阻塞 Hub 控制面正常启动。
+		if log != nil {
+			log.Warn("加载可观测性上报配置失败，将以关闭状态启动", "error", err)
+		}
+	}
+	localExecutor, err := newLocalExecutor(ctx, cfg, db, reg, log, version)
+	if err != nil {
+		_ = telemetryService.Shutdown(ctx)
+		_ = db.Close()
+		return nil, err
+	}
 	monitorEngine := monitor.NewEngine(db, &monitorSource{db: db, registry: reg}, monitorService.Config, monitorService.Notify, log)
+	monitorEngine.SetMetricsReporter(func(items []monitor.Metric) {
+		telemetryService.ReportContainers(toTelemetrySamples(items))
+	})
 	autoAdopt := newAutoAdopter(db, ops, reg.OnlineIDs)
 	connections := &connectionTracker{}
 	var backgroundClose []func(context.Context) error
@@ -130,6 +151,7 @@ func NewApp(ctx context.Context, cfg config.Config, log *slog.Logger, version st
 		RegisterBackgroundClose: func(close func(context.Context) error) { backgroundClose = append(backgroundClose, close) },
 		MonitorService:          monitorService,
 		MonitorEngine:           monitorEngine,
+		TelemetryService:        telemetryService,
 		RegistryService:         registryService,
 		AutoAdopt:               autoAdopt,
 		ImageTasks:              imageTasks,
@@ -187,6 +209,7 @@ func NewApp(ctx context.Context, cfg config.Config, log *slog.Logger, version st
 		imageTasks:      imageTasks,
 		migrations:      migrations,
 		autoAdopt:       autoAdopt,
+		telemetrySvc:    telemetryService,
 		backgroundClose: backgroundClose,
 	}, nil
 }
@@ -254,8 +277,44 @@ func (a *App) Shutdown(ctx context.Context) error {
 	if cerr := a.db.Close(); cerr != nil && err == nil {
 		err = cerr
 	}
+	// 最后关闭可观测性导出器，确保退出阶段的收尾日志尽量刷出，同时不阻碍主退出流程。
+	if a.telemetrySvc != nil {
+		_ = a.telemetrySvc.Shutdown(ctx)
+	}
 	a.stopOnce.Do(func() { close(a.stopped) })
 	return err
+}
+
+// toTelemetrySamples 将 monitor 采集的容器指标转换为 telemetry 独立采样结构，避免跨包耦合。
+func toTelemetrySamples(items []monitor.Metric) []telemetry.ContainerSample {
+	out := make([]telemetry.ContainerSample, 0, len(items))
+	for _, m := range items {
+		netRX, netTX, netAvail := m.NetworkRates()
+		if !netAvail && m.RatesAvailable {
+			netRX, netTX, netAvail = m.NetworkRXPerSecond, m.NetworkTXPerSecond, true
+		}
+		blockAvail := m.RatesAvailable && (m.BlockAvailable == nil || *m.BlockAvailable)
+		out = append(out, telemetry.ContainerSample{
+			AgentID:             m.AgentID,
+			AgentName:           m.AgentName,
+			Project:             m.Project,
+			ContainerName:       m.Name,
+			State:               m.State,
+			StatsAvailable:      m.StatsAvailable,
+			CPUPercent:          m.CPUPercent,
+			MemoryBytes:         m.MemoryBytes,
+			MemoryLimitBytes:    m.MemoryLimitBytes,
+			MemoryPercent:       m.MemoryPercent,
+			NetworkRatesAvail:   netAvail,
+			NetworkRXPerSecond:  netRX,
+			NetworkTXPerSecond:  netTX,
+			BlockRatesAvail:     blockAvail,
+			BlockReadPerSecond:  m.BlockReadPerSecond,
+			BlockWritePerSecond: m.BlockWritePerSecond,
+			RestartCount:        m.RestartCount,
+		})
+	}
+	return out
 }
 
 // ensureInitialAdmin 在数据库为空时创建初始管理员账号。

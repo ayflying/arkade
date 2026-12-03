@@ -40,5 +40,8 @@ VALUES (1, 'Arkade', '', 0, NULL, 2592000, 5, 900, 30, 2)`); err != nil {
 	if _, err = d.gdb.Exec(ctx, `INSERT INTO monitor_config (id) VALUES (1)`); err != nil {
 		return gerror.Wrap(err, "恢复 monitor_config 初始行失败")
 	}
+	if _, err = d.gdb.Exec(ctx, `INSERT INTO telemetry_config (id) VALUES (1)`); err != nil {
+		return gerror.Wrap(err, "恢复 telemetry_config 初始行失败")
+	}
 	return nil
 }
