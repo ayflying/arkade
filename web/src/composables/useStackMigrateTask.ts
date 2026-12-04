@@ -70,7 +70,8 @@ export function useStackMigrateTask(
           include_volumes: params.includeVolumes(),
           ...(params.stopSourceBeforeVolumes?.() ? { stop_source_before_volumes: true } : {}),
           start_after: params.startAfter(),
-          confirmation: true
+          // 后端校验要求 confirmation 与源编排名称完全一致（字符串），不可传布尔值
+          confirmation: options.stackName
         })
         const task = await migrateStack(options.agentId, options.stackName, requestId, submitted)
         notDeployed.value = false

@@ -250,7 +250,7 @@ export interface StartStackOperationRequest {
  * 端点是独立的：`POST /agents/:id/stacks/:name/migrate`。
  * 返回的任务体与操作任务完全一致，进度用同一个增量读取接口。
  *
- * `confirmation: true` 是**硬性确认位**——后端要求它为 true 才执行，
+ * `confirmation` 是**硬性确认值**——后端要求必须与源编排名称完全一致才执行，
  * 对应界面上的二次确认，不是随便加的字段。
  */
 export interface StackMigrateRequest {
@@ -274,8 +274,8 @@ export interface StackMigrateRequest {
    * 所以默认不勾，由用户显式选择。
    */
   start_after: boolean
-  /** 硬性确认位：后端要求必须为 true */
-  confirmation: true
+  /** 硬性确认值：后端要求必须与源编排名称完全一致 */
+  confirmation: string
 }
 
 export interface StackMigratePreflightIssue {

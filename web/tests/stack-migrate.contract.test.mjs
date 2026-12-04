@@ -145,7 +145,7 @@ const types = await loadTs('src/types/stackOperationTask.ts')
     target_agent_id: 'agent/dst',
     include_volumes: false,
     start_after: false,
-    confirmation: true
+    confirmation: 'my stack'
   })
 
   check('API: 返回归一化的任务', task.task_id === 'M1' && task.action === 'migrate')
@@ -168,7 +168,7 @@ const types = await loadTs('src/types/stackOperationTask.ts')
     body.start_after === false,
     '省略等于让后端猜用户的选择'
   )
-  check('API: confirmation 为 true', body.confirmation === true)
+  check('API: confirmation 为源编排名字符串', body.confirmation === 'my stack', String(body.confirmation))
   check('API: body 带 request_id', body.request_id === 'req-1')
 
   // 勾上时也要如实发送
@@ -177,9 +177,10 @@ const types = await loadTs('src/types/stackOperationTask.ts')
     target_agent_id: 'b',
     include_volumes: true,
     start_after: true,
-    confirmation: true
+    confirmation: 's'
   })
   check('API: 勾选后发送 true', captured[0].body.include_volumes === true && captured[0].body.start_after === true)
+  check('API: 勾选后 confirmation 仍是源编排名', captured[0].body.confirmation === 's')
 
   /* 404 判定 */
   check('404: 裸404不冒称未部署', api.isMigrateNotDeployed({ status: 404 }) === false)
@@ -265,6 +266,30 @@ const types = await loadTs('src/types/stackOperationTask.ts')
   check('状态机: 503 不声称已保存', r503.savedNotDeployed.value === false, '迁移不保存配置')
   check('状态机: 503 标记状态未知', r503.uncertain.value === true)
   check('状态机: 503 文案说无法确认', /无法确认/.test(r503.errorText.value), r503.errorText.value)
+  check('状态机: 503 保持 blocked 且锁定 request_id', r503.phase.value === 'blocked' && r503.hasStartAttempted() === true && r503.peekRequestId() !== '')
+
+  // 400：服务端明确拒绝 → 保留报错但不锁死为「状态未知」，允许调整参数重新提交（新 request_id）
+  const r400Ids = []
+  let r400Call = 0
+  const r400 = mk(
+    async (reqId) => {
+      r400Ids.push(reqId)
+      r400Call += 1
+      if (r400Call === 1) {
+        const err = new Error('目标服务器不能与源服务器相同')
+        err.status = 400
+        throw err
+      }
+      return okTask
+    },
+    async () => okTask
+  )
+  await r400.start()
+  check('状态机: 400 不误标状态未知', r400.uncertain.value === false && r400.phase.value === 'idle', r400.phase.value)
+  check('状态机: 400 解除 startAttempted 锁定', r400.hasStartAttempted() === false && r400.peekRequestId() === '')
+  check('状态机: 400 保留服务端错误文案', /目标服务器/.test(r400.errorText.value), r400.errorText.value)
+  await r400.start()
+  check('状态机: 400 后重新提交换新 request_id 并成功', r400.task.value !== null && r400Ids.length === 2 && r400Ids[0] !== r400Ids[1])
 
   for (const r of runners) r.dispose()
 }
@@ -455,6 +480,10 @@ const types = await loadTs('src/types/stackOperationTask.ts')
     /if \(migrateBusy\.value\) return true/.test(actions),
     '迁移是重操作，不能和启动/重建/删除并行'
   )
+  check(
+    '互斥: 迁移进行中点击迁移按钮直接重开弹窗而非锁死',
+    /if \(migrateBusy\.value\) return false/.test(actions) && /if \(migrateBusy\.value\) \{\s*migrateShow\.value = true\s*return\s*\}/.test(actions)
+  )
   check('接线: 使用迁移弹窗', /<stack-migrate-modal/.test(actions))
   check(
     '接线: 迁移弹窗常驻不 v-if',
@@ -490,8 +519,9 @@ const types = await loadTs('src/types/stackOperationTask.ts')
   await options.start('same-key').catch(() => {})
   check('幂等: 不确定重试相同key和相同payload', calls[0][2] === calls[1][2] && JSON.stringify(calls[0][3]) === JSON.stringify(calls[1][3]))
   check('幂等: 原目标和false选择保留', calls[1][3].target_agent_id === 'target-a' && !calls[1][3].include_volumes && !calls[1][3].start_after)
+  check('契约: confirmation 发送源编排名字符串而非布尔值', calls[0][3].confirmation === 'web' && typeof calls[0][3].confirmation === 'string', JSON.stringify(calls[0][3].confirmation))
   await options.start('new-key').catch(() => {})
-  check('幂等: 显式新任务才读取新选择', calls[2][3].target_agent_id === 'target-b' && calls[2][3].include_volumes && calls[2][3].start_after)
+  check('幂等: 显式新任务才读取新选择', calls[2][3].target_agent_id === 'target-b' && calls[2][3].include_volumes && calls[2][3].start_after && calls[2][3].confirmation === 'web')
   const missing = Object.assign(new Error('源编排不存在'), { status: 404 })
   check('错误: 业务404保留真实文案', options.describeStartError(missing) === '源编排不存在')
   check('错误: 双端manage权限文案', /源服务器和目标服务器/.test(options.describeStartError({ status: 403 })))

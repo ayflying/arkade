@@ -331,22 +331,35 @@ export function useStackOperationTask(options: StackOperationRunnerOptions) {
         errorText.value = '网络中断，无法确认任务是否已启动。可以重试确认（不会重复启动）。'
         return
       }
+      const status = httpStatus(err)
       if (isUncertainError(err)) {
         uncertain.value = true
         errorText.value = '网络中断，无法确认任务是否已启动。可以重试确认（不会重复启动）。'
-      } else if (httpStatus(err) === 403) {
-        errorText.value = '没有权限执行该操作。该操作需要服务器的操作权限。'
-        permanentError.value = true
-      } else if (httpStatus(err) === 409) {
+      } else if (status !== null && status >= 400 && status < 500) {
         /*
-         * 乐观锁冲突：服务器上的配置已被别人改过。
-         *
-         * 绝不能拿本地内容覆盖——那会抹掉别人的修改。
-         * 明确告诉用户先把自己的修改复制出来，再重新加载。
+         * 服务端明确以 4xx 拒绝（参数不合法 / 权限不足 / 资源不存在 / 冲突）：
+         * 请求在创建任务前已被驳回，不存在"状态未知"的在途任务。
+         * 必须解除 startAttempted 与旧 requestId 锁定，否则界面会误判成「状态未知」
+         * 并永久锁死表单及同编排的其它操作按钮。
          */
-        permanentError.value = true
-        errorText.value = '配置已被他人修改，本次内容未提交。请先复制当前修改，再重新加载配置。'
-      } else if (httpStatus(err) === 503) {
+        startAttempted = false
+        requestId = ''
+        if (status === 403) {
+          errorText.value = '没有权限执行该操作。该操作需要服务器的操作权限。'
+          permanentError.value = true
+        } else if (status === 409) {
+          /*
+           * 乐观锁冲突：服务器上的配置已被别人改过。
+           *
+           * 绝不能拿本地内容覆盖——那会抹掉别人的修改。
+           * 明确告诉用户先把自己的修改复制出来，再重新加载。
+           */
+          permanentError.value = true
+          errorText.value = '配置已被他人修改，本次内容未提交。请先复制当前修改，再重新加载配置。'
+        } else {
+          errorText.value = err instanceof Error ? err.message : '操作启动失败'
+        }
+      } else if (status === 503) {
         if (options.savesConfig === true && (err as { code?: string } | null)?.code === 'config_saved_deploy_unconfirmed') {
           /*
            * 保存类请求（up+content / create）：Hub 先持久化配置再下发，

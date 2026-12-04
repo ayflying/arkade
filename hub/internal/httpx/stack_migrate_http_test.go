@@ -371,6 +371,7 @@ func TestStackMigrateHTTPValidation(t *testing.T) {
 		// 只判非空不够：一个写死 "yes" 的客户端也能通过，
 		// 但它显然没让用户真的确认"迁移哪个编排"。
 		{"确认值与编排名不符", `{"target_agent_id":"agent-target","confirmation":"other"}`},
+		{"确认值类型非法（布尔）", `{"target_agent_id":"agent-target","confirmation":true}`},
 		{"非法 JSON", `{not json`},
 	}
 	for _, c := range cases {

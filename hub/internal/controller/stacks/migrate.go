@@ -24,6 +24,10 @@ func (c *Controller) Migrate(ctx context.Context, r *api.MigrateReq) (*api.Migra
 		return nil, controller.Failure("bad_request", "请求内容不是合法的 JSON")
 	}
 	if e := json.NewDecoder(io.LimitReader(raw.Body, 64<<10)).Decode(&p); e != nil {
+		var te *json.UnmarshalTypeError
+		if errors.As(e, &te) && te.Field != "" {
+			return nil, controller.Failure("bad_request", "请求字段「"+te.Field+"」类型不合法，期望 "+te.Type.String())
+		}
 		return nil, controller.Failure("bad_request", "请求内容不是合法的 JSON")
 	}
 	target := strings.TrimSpace(p.TargetAgentID)

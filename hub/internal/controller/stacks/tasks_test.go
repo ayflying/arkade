@@ -46,6 +46,8 @@ func TestMigrateValidationAndTypedView(t *testing.T) {
 	}
 	_, e := c.Migrate(bodyCtx(`{`), &api.MigrateReq{AgentID: "agent", Name: "app"})
 	wantError(t, e, 400, "请求内容不是合法的 JSON")
+	_, e = c.Migrate(bodyCtx(`{"target_agent_id":"target","confirmation":true}`), &api.MigrateReq{AgentID: "agent", Name: "app"})
+	wantError(t, e, 400, "请求字段「confirmation」类型不合法，期望 string")
 	_, e = c.Migrate(bodyCtx(`{"target_agent_id":"target","confirmation":"app","unknown":true}`), &api.MigrateReq{AgentID: "agent", Name: "app"})
 	wantError(t, e, 500, "迁移功能未启用（服务端未装配迁移编排器）")
 	v := migrateView("agent", "app", stackmigrate.Snapshot{TaskID: "migration", Source: "agent", Target: "target", Status: "queued", SkippedVolumes: 2, BindDirs: 3, Residual: stackmigrate.Residual{ImagesImported: 4}})

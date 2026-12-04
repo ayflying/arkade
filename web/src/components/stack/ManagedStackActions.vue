@@ -220,13 +220,16 @@ const migrateTargets = computed<StackMigrateTarget[]>(() =>
 )
 
 const migrateDisabled = computed(() => {
-  if (!props.online || props.busy || running.value) return true
+  if (props.busy || running.value) return true
   if (anyBusy.value) return true
-  return migrateBusy.value
+  // 迁移进行中时允许点击「迁移」按钮重新打开弹窗查看进度，不再把用户锁在门外
+  if (migrateBusy.value) return false
+  return !props.online
 })
 
 function migrateHint(): string {
-  if (anyBusy.value || migrateBusy.value) return '已有操作正在执行，请等它结束'
+  if (anyBusy.value) return '已有操作正在执行，请等它结束'
+  if (migrateBusy.value) return '迁移进行中，点击重新打开查看进度'
   return ''
 }
 
@@ -234,10 +237,14 @@ function migrateHint(): string {
  * 迁移按钮。
  *
  * 只做二次确认，不在这里判断目标服务器——那是弹窗里才有的选择。
- * 确认后打开弹窗并让它自动开始，避免用户确认完还要再点一次。
+ * 若当前已有迁移在进行中，直接重开弹窗继续查看进度，不再重复弹确认框。
  */
 async function handleMigrate(): Promise<void> {
   if (migrateDisabled.value) return
+  if (migrateBusy.value) {
+    migrateShow.value = true
+    return
+  }
   running.value = true
   try {
     const ok = await confirmAction({

@@ -333,9 +333,16 @@ async function handleStart(): Promise<void> {
     const confirmed = await confirmAction({
       title: '确认开始迁移？',
       content: `将「${props.stackName}」的配置和全部镜像复制到「${targetName.value}」。\n` +
-        (includeVolumes.value ? '将同时复制数据卷；运行中业务的数据一致性请先确认。\n' : '不迁移数据卷，目标不会包含源卷数据。\n') +
+        (includeVolumes.value
+          ? (stopSourceBeforeVolumes.value
+            ? '将同时复制数据卷，并在导出前先停止源端容器（迁移完成后不会自动重启源端）；运行中业务的数据一致性请先确认。\n'
+            : '将同时复制数据卷；运行中业务的数据一致性请先确认。\n')
+          : '不迁移数据卷，目标不会包含源卷数据。\n') +
         (startAfter.value ? '完成后会自动启动目标编排。\n' : '完成后不启动目标编排。\n') +
-        '目标同名项目会被拒绝，bind 目录不迁移。源项目不会停止或删除；失败可能保留已复制的镜像、卷或配置。',
+        '目标同名项目会被拒绝，bind 目录不迁移。' +
+        (includeVolumes.value && stopSourceBeforeVolumes.value
+          ? '源项目不会被删除；失败可能保留已复制的镜像、卷或配置。'
+          : '源项目不会停止或删除；失败可能保留已复制的镜像、卷或配置。'),
       positiveText: '确认开始迁移',
       danger: true
     })
@@ -349,6 +356,14 @@ async function handleStart(): Promise<void> {
 
 async function handleResume(): Promise<void> {
   await runner.resume()
+}
+
+/** 已进入确认终态（成功/失败）后允许重置状态，便于清理残留后重试或迁往其它服务器 */
+function handleReset(): void {
+  if (!runner.reset()) return
+  preflight.value = null
+  preflightError.value = ''
+  residualCleanedLocal.value = false
 }
 
 /**
@@ -609,6 +624,14 @@ function close(): void {
       >
         关闭窗口不会中断迁移，可在「迁移」按钮重新打开查看进度。
       </span>
+      <!-- 已确认结束的迁移：允许清空当前结果发起新一次迁移 -->
+      <n-button
+        v-else-if="task !== null && runner.finished.value && !uncertain"
+        size="small"
+        @click="handleReset"
+      >
+        发起新迁移
+      </n-button>
       <n-button size="small" @click="close">
         {{ phase === 'running' || phase === 'queued' || starting ? '关闭窗口（迁移继续）' : '关闭' }}
       </n-button>

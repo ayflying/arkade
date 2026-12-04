@@ -116,7 +116,7 @@ export async function migrateStack(
      */
     include_volumes: request.include_volumes,
     start_after: request.start_after,
-    // 硬性确认位：后端要求 true 才执行
+    // 硬性确认值：后端要求必须与源编排名称一致
     confirmation: request.confirmation
   }
   if (request.stop_source_before_volumes === true) {
