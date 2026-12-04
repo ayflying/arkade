@@ -70,8 +70,15 @@ func (f *fakeSink) OnAgentDisconnected(ctx context.Context, agentID string) {
 // 建连 → 发 hello → 读 HelloAck → 对收到的每个 request 执行处理并回 response。
 type fakeAgentClient struct {
 	conn    *websocket.Conn
+	writeMu sync.Mutex
 	mu      sync.Mutex
 	methods []string // 收到过的方法名，用于断言
+}
+
+func (c *fakeAgentClient) writeJSON(v any) error {
+	c.writeMu.Lock()
+	defer c.writeMu.Unlock()
+	return c.conn.WriteJSON(v)
 }
 
 // dialAsAgent 建立一条真实的 Agent 连接并完成握手。
@@ -142,14 +149,14 @@ func (c *fakeAgentClient) serveRequests(t *testing.T, results map[string]any) {
 			if !ok {
 				resp := envelope.NewErrorResponse(&env,
 					envelope.NewError(envelope.CodeUnsupported, "Agent 不存在该方法"))
-				_ = c.conn.WriteJSON(resp)
+				_ = c.writeJSON(resp)
 				continue
 			}
 			resp, err := envelope.NewResponse(&env, result)
 			if err != nil {
 				continue
 			}
-			_ = c.conn.WriteJSON(resp)
+			_ = c.writeJSON(resp)
 		}
 	}()
 }
@@ -256,7 +263,7 @@ func TestAgentConnectHandshake(t *testing.T) {
 		AgentID: "should-be-overridden-by-hub", At: 1,
 		RuntimeOK: &runtimeOK, HostMetrics: &envelope.HostMetrics{CPUPercent: &cpu},
 	})
-	if err := client.conn.WriteJSON(hb); err != nil {
+	if err := client.writeJSON(hb); err != nil {
 		t.Fatalf("发送心跳失败: %v", err)
 	}
 	waitFor(t, 2*time.Second, func() bool {
