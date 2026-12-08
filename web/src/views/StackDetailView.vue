@@ -6,6 +6,7 @@ import PageHeader from '@/components/common/PageHeader.vue'
 import StackContainersTable from '@/components/stack/StackContainersTable.vue'
 import StackContainerLogs from '@/components/stack/StackContainerLogs.vue'
 import StackBackupsPanel from '@/components/stack/StackBackupsPanel.vue'
+import StackVolumesPanel from '@/components/stack/StackVolumesPanel.vue'
 import StackDriftDiffModal from '@/components/stack/StackDriftDiffModal.vue'
 import ManagedStackConfigPanel from '@/components/stack/ManagedStackConfigPanel.vue'
 import ExternalStackConfigSection from '@/components/stack/ExternalStackConfigSection.vue'
@@ -35,6 +36,7 @@ const target = () => [agentId.value ?? '', stackName.value] as const
 const detail = useStackDetail(target)
 const stack = detail.stack
 const activeTab = ref('containers')
+const volumesPanelRef = ref<InstanceType<typeof StackVolumesPanel> | null>(null)
 const driftModalOpen = ref(false)
 const projectKey = computed(() => JSON.stringify(target()))
 const state = computed<StackState>(() => {
@@ -51,6 +53,13 @@ const adoptRetry = useAutoAdoptRetry(
   { agentId: () => agentId.value ?? '', stackName: () => stackName.value },
   () => detail.load()
 )
+/** 离开「存储卷」页签前确认是否有未保存的文件编辑，防止误切页签丢失草稿 */
+async function handleBeforeTabLeave(_nextName: string | number, oldName: string | number | null): Promise<boolean> {
+  if (oldName === 'volumes' && volumesPanelRef.value !== null) {
+    return await volumesPanelRef.value.confirmLeaveDirty()
+  }
+  return true
+}
 function back() { void router.push({ name: 'agent-stacks', params: { id: agentId.value ?? '' } }) }
 </script>
 
@@ -94,7 +103,7 @@ function back() { void router.push({ name: 'agent-stacks', params: { id: agentId
         <managed-stack-actions v-if="managed" :key="projectKey" :agent-id="agentId ?? ''" :stack-name="stackName" :online="isOnline" :busy="state === 'busy'" :unsynced="managed.synced_at === 0" @changed="detail.load" />
       </section>
       <section class="stack-detail__content">
-        <n-tabs v-model:value="activeTab" type="line">
+        <n-tabs v-model:value="activeTab" type="line" :on-before-leave="handleBeforeTabLeave">
           <n-tab-pane name="containers" tab="容器">
             <n-alert v-if="detail.containersError.value" type="warning">{{ detail.containersError.value }}</n-alert>
             <stack-containers-table v-else :containers="detail.containers.value" :agent-id="agentId ?? ''" :direct-address="agent?.direct_address ?? ''" />
@@ -111,6 +120,17 @@ function back() { void router.push({ name: 'agent-stacks', params: { id: agentId
               {{ backupBlockReason }}
             </n-alert>
             <stack-backups-panel v-else-if="activeTab === 'backups'" :key="projectKey" :agent-id="agentId ?? ''" :stack-name="stackName" :online="isOnline" @changed="detail.load" />
+          </n-tab-pane>
+          <n-tab-pane name="volumes" tab="存储卷">
+            <stack-volumes-panel
+              v-if="activeTab === 'volumes'"
+              ref="volumesPanelRef"
+              :key="projectKey"
+              :agent-id="agentId ?? ''"
+              :stack-name="stackName"
+              :containers="detail.containers.value"
+              :online="isOnline"
+            />
           </n-tab-pane>
         </n-tabs>
       </section>
