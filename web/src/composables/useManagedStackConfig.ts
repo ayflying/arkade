@@ -12,7 +12,7 @@ export function managedUpdatePayload(content: string, version: number, env: stri
 
 export function useManagedStackConfig(agentId: string, name: string, changed: () => void) {
   const content = ref(''), originalContent = ref(''), envContent = ref(''), originalEnv = ref('')
-  const version = ref(0), loaded = ref(false), loading = ref(false), saving = ref(false)
+  const version = ref(0), activeVersion = ref(0), loaded = ref(false), loading = ref(false), saving = ref(false)
   const error = ref(''), saveError = ref(''), syncWarning = ref('')
   /** 是否显示「保存并部署」执行弹窗 */
   const deployShow = ref(false)
@@ -85,6 +85,7 @@ export function useManagedStackConfig(agentId: string, name: string, changed: ()
       content.value = originalContent.value = res.content
       envContent.value = originalEnv.value = res.env_content
       version.value = res.version
+      activeVersion.value = res.active_version ?? res.version
       loaded.value = true
     } catch (err) {
       if (!alive || mine !== seq) return
@@ -210,6 +211,8 @@ export function useManagedStackConfig(agentId: string, name: string, changed: ()
       originalContent.value = submitted.content
       if (submitted.envContent !== undefined) originalEnv.value = submitted.envContent
       syncWarning.value = ''
+      // 回滚后再保存时，乐观锁版本与新生成的历史版本可能不同，静默回读一次对齐展示版本
+      void reloadVersionOnly()
       toastSuccess('配置已保存并部署')
       changed()
       return
@@ -268,6 +271,7 @@ export function useManagedStackConfig(agentId: string, name: string, changed: ()
        * 草稿必须保持原样、仍然算未保存，用户才能拿它重试。
        */
       version.value = res.version
+      activeVersion.value = res.active_version ?? res.version
       return true
     } catch {
       return false
@@ -298,6 +302,7 @@ export function useManagedStackConfig(agentId: string, name: string, changed: ()
     content,
     envContent,
     version,
+    activeVersion,
     loaded,
     loading,
     saving,

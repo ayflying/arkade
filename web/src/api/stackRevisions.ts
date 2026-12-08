@@ -36,9 +36,11 @@ export async function resolveStackDrift(
 
 export async function listStackRevisions(agentId: string, name: string): Promise<RevisionsResponse> {
   const res = await httpGet<RevisionsResponse>(`${stackBase(agentId, name)}/revisions`)
+  const currentVersion = res?.current_version ?? 0
   return {
     name: res?.name ?? name,
-    current_version: res?.current_version ?? 0,
+    current_version: currentVersion,
+    active_version: res?.active_version ?? currentVersion,
     revisions: Array.isArray(res?.revisions) ? res.revisions : []
   }
 }

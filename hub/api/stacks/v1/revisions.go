@@ -100,6 +100,7 @@ type RevisionSummaryView struct {
 type RevisionsRes struct {
 	Name           string                `json:"name"`
 	CurrentVersion int64                 `json:"current_version"`
+	ActiveVersion  int64                 `json:"active_version,omitempty"`
 	Revisions      []RevisionSummaryView `json:"revisions"`
 }
 
@@ -113,10 +114,11 @@ type RevisionDetailReq struct {
 
 // RevisionDetailRes 返回历史版本详情及与当前 Hub 版本的 Diff。
 type RevisionDetailRes struct {
-	Name               string              `json:"name"`
-	Version            int64               `json:"version"`
-	CurrentVersion     int64               `json:"current_version"`
-	ConfigHash         string              `json:"config_hash"`
+	Name               string       `json:"name"`
+	Version            int64        `json:"version"`
+	CurrentVersion     int64        `json:"current_version"`
+	ActiveVersion      int64        `json:"active_version,omitempty"`
+	ConfigHash         string       `json:"config_hash"`
 	Source             string              `json:"source"`
 	Note               string              `json:"note,omitempty"`
 	HasEnv             bool                `json:"has_env"`
@@ -126,7 +128,7 @@ type RevisionDetailRes struct {
 	EnvDiffCurrent     EnvDiffView  `json:"env_diff_current"`
 }
 
-// RevisionRollbackReq 将编排配置回滚到指定历史版本（写入递增新版本，不覆盖历史）。
+// RevisionRollbackReq 将编排配置回滚到指定历史版本（将当前标记切回目标历史版本，不新建重复快照）。
 type RevisionRollbackReq struct {
 	g.Meta          `path:"/api/agents/{agentID}/stacks/{name}/revisions/{revisionVersion}/rollback" method:"post"`
 	AgentID         string `json:"-" in:"path" name:"agentID"`
@@ -146,6 +148,7 @@ type RevisionRollbackRes struct {
 	FromVersion   int64  `json:"from_version"`
 	TargetVersion int64  `json:"target_version"`
 	NewVersion    int64  `json:"new_version"`
+	ActiveVersion int64  `json:"active_version,omitempty"`
 	ConfigHash    string `json:"config_hash"`
 	Deployed      bool   `json:"deployed"`
 	SyncOK        bool   `json:"sync_ok"`

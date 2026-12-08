@@ -102,7 +102,7 @@ function openDeployModal(): void {
                   ? '配置已保存到 Hub · 待确认部署'
                   : '内容与 Hub 一致'
           }}
-          <template v-if="!config.savedPendingDeploy.value"> · 版本 v{{ config.version.value }}</template>
+          <template v-if="!config.savedPendingDeploy.value"> · 版本 v{{ config.activeVersion.value }}</template>
         </div>
         <div class="config-panel__tools">
           <n-button size="tiny" :disabled="online === false" @click="driftShow = true">与线上对比</n-button>

@@ -3,7 +3,7 @@
  * 编排配置历史版本与一键回滚抽屉。
  *
  * 展示 Hub 保留的最近 20 个配置版本，选中任意历史版本即可查看「当前版本 → 该历史版本」的行级 Diff，
- * 并可一键回滚（仅产生递增新版本，不覆盖历史记录；可选择同时下发部署或仅回滚 Hub 记录）。
+ * 并可一键回滚（直接将当前标记切回目标历史版本，不重复创建新版本；可选择同时下发部署或仅回滚 Hub 记录）。
  */
 import { ref, watch } from 'vue'
 import {
@@ -44,6 +44,8 @@ const loadingDetail = ref(false)
 const rollingBack = ref(false)
 const error = ref('')
 const currentVersion = ref(0)
+/** 当前生效的历史版本号（与乐观锁 currentVersion 分离：回滚到 v3 时它为 3） */
+const activeVersion = ref(0)
 const revisions = ref<RevisionSummary[]>([])
 const selectedVersion = ref<number | null>(null)
 const detail = ref<RevisionDetailResponse | null>(null)
@@ -59,16 +61,22 @@ const SOURCE_LABELS: Record<string, string> = {
   snapshot: '基线快照'
 }
 
-async function loadList(): Promise<void> {
+async function loadList(preferredVersion?: number): Promise<void> {
   if (!props.show || !props.agentId || !props.stackName) return
   loadingList.value = true
   error.value = ''
   try {
     const res = await listStackRevisions(props.agentId, props.stackName)
     currentVersion.value = res.current_version
+    activeVersion.value = res.active_version ?? res.current_version
     revisions.value = res.revisions
     if (res.revisions.length > 0) {
-      const candidate = res.revisions.find((r) => !r.is_current) ?? res.revisions[0]
+      const preferred =
+        preferredVersion !== undefined
+          ? res.revisions.find((r) => r.version === preferredVersion)
+          : undefined
+      const candidate =
+        preferred ?? res.revisions.find((r) => !r.is_current) ?? res.revisions[0]
       await selectRevision(candidate.version)
     } else {
       selectedVersion.value = null
@@ -95,14 +103,14 @@ async function selectRevision(ver: number): Promise<void> {
 }
 
 async function handleRollback(): Promise<void> {
-  if (!detail.value || detail.value.version === currentVersion.value) return
+  if (!detail.value || detail.value.version === activeVersion.value) return
   const targetVer = detail.value.version
   const willDeploy = deployAfterRollback.value && props.online
   const ok = await confirmAction({
     title: `回滚到版本 v${targetVer}`,
     content: willDeploy
-      ? `将把 v${targetVer} 的 compose.yml 与 .env 写入为新版本，并立即下发执行 compose up（可能重建容器）。确定回滚吗？`
-      : `将把 v${targetVer} 的 compose.yml 与 .env 写入为新版本（仅保存到 Hub，不立即部署）。确定回滚吗？`,
+      ? `将把当前配置切回 v${targetVer} 的 compose.yml 与 .env（不新建重复版本），并立即下发执行 compose up（可能重建容器）。确定回滚吗？`
+      : `将把当前配置切回 v${targetVer} 的 compose.yml 与 .env（不新建重复版本，仅保存到 Hub，不立即部署）。确定回滚吗？`,
     positiveText: '确认回滚',
     negativeText: '取消',
     danger: willDeploy
@@ -121,12 +129,12 @@ async function handleRollback(): Promise<void> {
     if (res.deployed && !res.sync_ok && res.sync_hint) {
       toastWarning(res.sync_hint)
     } else if (res.deployed) {
-      toastSuccess(`已回滚到 v${targetVer}（新版本 v${res.new_version}）并同步部署到服务器`)
+      toastSuccess(`已回滚到 v${targetVer} 并同步部署到服务器`)
     } else {
-      toastSuccess(`已将 v${targetVer} 写入为 Hub 新版本 v${res.new_version}`)
+      toastSuccess(`已将当前配置回滚到 v${targetVer}（仅保存到 Hub）`)
     }
     emit('rolledBack')
-    await loadList()
+    await loadList(targetVer)
   } catch (err) {
     toastError(err instanceof Error ? err.message : '回滚版本失败')
   } finally {
@@ -179,7 +187,7 @@ watch(() => props.show, (visible) => {
                   <strong>v{{ detail.version }}</strong>
                   <span class="rev-detail__muted"> · {{ formatAbsoluteTime(detail.created_at) }}</span>
                 </div>
-                <div v-if="detail.version !== currentVersion" class="rev-detail__rollback">
+                <div v-if="detail.version !== activeVersion" class="rev-detail__rollback">
                   <n-checkbox v-model:checked="deployAfterRollback" :disabled="!online">
                     回滚后立即部署
                   </n-checkbox>
@@ -197,7 +205,7 @@ watch(() => props.show, (visible) => {
               <stack-diff-viewer
                 :compose-diff="detail.compose_diff_current"
                 :env-diff="detail.env_diff_current"
-                :old-label="`当前 v${currentVersion}`"
+                :old-label="`当前 v${activeVersion}`"
                 :new-label="`目标 v${detail.version}`"
               />
             </template>

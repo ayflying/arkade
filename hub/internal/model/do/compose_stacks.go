@@ -16,8 +16,9 @@ type ComposeStacks struct {
 	Name       any //
 	Content    any //
 	ConfigHash any //
-	Version    any //
-	CreatedAt  any //
+	Version        any //
+	ActiveRevision any //
+	CreatedAt      any //
 	UpdatedAt  any //
 	SyncedAt   any //
 	EnvContent any //

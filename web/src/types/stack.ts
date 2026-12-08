@@ -208,6 +208,8 @@ export interface StackConfig {
    */
   env_content: string
   version: number
+  /** 当前生效的历史版本号（回滚到 v3 时为 3；缺失时回退为 version） */
+  active_version?: number
 }
 
 /** 编排可执行的操作（**前端语义**，与后端 action 名不同，映射见 api/stacks.ts） */

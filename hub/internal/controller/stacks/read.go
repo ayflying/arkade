@@ -128,7 +128,12 @@ func (c *Controller) Config(ctx context.Context, r *api.ConfigReq) (*api.ConfigR
 		return nil, c.storeError(e, "编排不存在")
 	}
 	secret(ctx)
-	return &api.ConfigRes{Content: rec.Content, EnvContent: rec.EnvContent, Version: rec.Version}, nil
+	return &api.ConfigRes{
+		Content:       rec.Content,
+		EnvContent:    rec.EnvContent,
+		Version:       rec.Version,
+		ActiveVersion: rec.EffectiveRevision(),
+	}, nil
 }
 func (c *Controller) Logs(ctx context.Context, r *api.LogsReq) (*api.LogsRes, error) {
 	if e := c.check(ctx, r.AgentID, r.Name, user.PermView); e != nil {

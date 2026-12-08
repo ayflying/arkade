@@ -32,10 +32,14 @@ type ComposeStack struct {
 	Content    string
 	EnvContent string
 	ConfigHash string
-	// Version 是乐观锁版本号：每次内容更新 +1。客户端提交更新时必须带上
+	// Version 是乐观锁版本号：每次内容更新或回滚均 +1。客户端提交更新时必须带上
 	// 它读到的版本，版本不匹配说明期间有人改过，必须让用户重新确认。
-	Version   int64
-	CreatedAt time.Time
+	Version int64
+	// ActiveRevision 是当前生效的配置历史版本号（对应 compose_stack_revisions.version）。
+	// 回滚到 v3 时 Version 照常递增保证并发安全，ActiveRevision 直接切回 3，
+	// 不再生成重复的回滚版本快照；0 表示未初始化，通过 EffectiveRevision 回退为 Version。
+	ActiveRevision int64
+	CreatedAt      time.Time
 	UpdatedAt time.Time
 	// SyncedAt 是最近一次成功下发到 Agent 的时间，零值表示从未成功下发。
 	//
@@ -45,18 +49,35 @@ type ComposeStack struct {
 	SyncedAt time.Time
 }
 
+// EffectiveRevision 返回当前生效的配置历史版本号；未显式设置时回退为 Version。
+func (s ComposeStack) EffectiveRevision() int64 {
+	if s.ActiveRevision > 0 {
+		return s.ActiveRevision
+	}
+	return s.Version
+}
+
 // composeStackColumns 是查询字段的唯一定义，与 scanComposeStack 一一对应。
-const composeStackColumns = `id, agent_id, name, content, env_content, config_hash, version, created_at, updated_at, synced_at`
+const composeStackColumns = `id, agent_id, name, content, env_content, config_hash, version, active_revision, created_at, updated_at, synced_at`
+
+// nextActiveRevisionExpr 在单条 UPDATE 语句中原子计算下一连续历史版本号：
+// 取「已有历史快照最大版本号」与「当前激活版本号」的较大值再 +1，
+// 保证回滚后再修改不会覆盖已有历史版本，也不会因乐观锁推进而跳号。
+const nextActiveRevisionExpr = `GREATEST(
+		COALESCE((SELECT MAX(r.version) FROM compose_stack_revisions r WHERE r.agent_id = compose_stacks.agent_id AND r.stack_name = compose_stacks.name), 0),
+		CASE WHEN active_revision > 0 THEN active_revision ELSE version END
+	) + 1`
 
 // CreateComposeStack 插入一条编排记录。
 //
 // 同一 Agent 下项目名重复时返回 ErrConflict（上层映射 409）：项目名就是 Agent
 // 本机的目录名，重名会让两份编排互相覆盖文件，必须在入库这一层就拦住。
 func (d *DB) CreateComposeStack(ctx context.Context, s ComposeStack) error {
-	const q = `INSERT INTO compose_stacks(id, agent_id, name, content, env_content, config_hash, version, created_at, updated_at, synced_at)
-	           VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+	activeRev := s.EffectiveRevision()
+	const q = `INSERT INTO compose_stacks(id, agent_id, name, content, env_content, config_hash, version, active_revision, created_at, updated_at, synced_at)
+	           VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	_, err := d.gdb.Exec(ctx, q,
-		s.ID, s.AgentID, s.Name, s.Content, s.EnvContent, s.ConfigHash, s.Version,
+		s.ID, s.AgentID, s.Name, s.Content, s.EnvContent, s.ConfigHash, s.Version, activeRev,
 		timeToUnix(s.CreatedAt), timeToUnix(s.UpdatedAt), timeToUnix(s.SyncedAt),
 	)
 	if err := normalizeExecError(err, "创建编排"); err != nil {
@@ -65,7 +86,7 @@ func (d *DB) CreateComposeStack(ctx context.Context, s ComposeStack) error {
 	_ = d.RecordComposeRevision(ctx, ComposeStackRevision{
 		AgentID:    s.AgentID,
 		StackName:  s.Name,
-		Version:    s.Version,
+		Version:    activeRev,
 		Content:    s.Content,
 		EnvContent: s.EnvContent,
 		ConfigHash: s.ConfigHash,
@@ -79,22 +100,23 @@ func (d *DB) CreateComposeStack(ctx context.Context, s ComposeStack) error {
 func composeStackFields() []string {
 	c := dao.ComposeStacks.Columns()
 	return []string{c.Id, c.AgentId, c.Name, c.Content, c.EnvContent,
-		c.ConfigHash, c.Version, c.CreatedAt, c.UpdatedAt, c.SyncedAt}
+		c.ConfigHash, c.Version, c.ActiveRevision, c.CreatedAt, c.UpdatedAt, c.SyncedAt}
 }
 
 // composeStackFromEntity 把 entity 行转成 ComposeStack（常规查询路径）。
 func composeStackFromEntity(e entity.ComposeStacks) ComposeStack {
 	return ComposeStack{
-		ID:         e.Id,
-		AgentID:    e.AgentId,
-		Name:       e.Name,
-		Content:    e.Content,
-		EnvContent: e.EnvContent,
-		ConfigHash: e.ConfigHash,
-		Version:    int64(e.Version),
-		CreatedAt:  unixToTime(int64(e.CreatedAt)),
-		UpdatedAt:  unixToTime(int64(e.UpdatedAt)),
-		SyncedAt:   unixToTime(int64(e.SyncedAt)),
+		ID:             e.Id,
+		AgentID:        e.AgentId,
+		Name:           e.Name,
+		Content:        e.Content,
+		EnvContent:     e.EnvContent,
+		ConfigHash:     e.ConfigHash,
+		Version:        int64(e.Version),
+		ActiveRevision: int64(e.ActiveRevision),
+		CreatedAt:      unixToTime(int64(e.CreatedAt)),
+		UpdatedAt:      unixToTime(int64(e.UpdatedAt)),
+		SyncedAt:       unixToTime(int64(e.SyncedAt)),
 	}
 }
 
@@ -152,7 +174,9 @@ func (d *DB) ListComposeStacks(ctx context.Context, agentID string) ([]ComposeSt
 // RETURNING 与写入属于同一条语句，返回的记录不会混入后续并发更新。
 func (d *DB) UpdateComposeProject(ctx context.Context, agentID, name, content, envContent, configHash string, expectedVersion int64, at time.Time) (ComposeStack, bool, error) {
 	q := `UPDATE compose_stacks
-		SET content = ?, env_content = ?, config_hash = ?, version = version + 1, updated_at = ?
+		SET content = ?, env_content = ?, config_hash = ?, version = version + 1,
+		    active_revision = ` + nextActiveRevisionExpr + `,
+		    updated_at = ?
 		WHERE agent_id = ? AND name = ? AND version = ?
 		RETURNING ` + composeStackColumns
 	updated, err := d.composeStackViaReturning(ctx, q,
@@ -170,13 +194,36 @@ func (d *DB) UpdateComposeProject(ctx context.Context, agentID, name, content, e
 	_ = d.RecordComposeRevision(ctx, ComposeStackRevision{
 		AgentID:    updated.AgentID,
 		StackName:  updated.Name,
-		Version:    updated.Version,
+		Version:    updated.EffectiveRevision(),
 		Content:    updated.Content,
 		EnvContent: updated.EnvContent,
 		ConfigHash: updated.ConfigHash,
 		Source:     "update",
 		CreatedAt:  updated.UpdatedAt,
 	}, DefaultMaxStackRevisions)
+	return updated, true, nil
+}
+
+// RollbackComposeProject 将编排配置原子回滚到既有历史版本 targetRevision：
+// 乐观锁 version 照常 +1 防止并发覆盖，active_revision 直接切回 targetRevision，
+// 且不往 compose_stack_revisions 追加重复的回滚快照。
+func (d *DB) RollbackComposeProject(ctx context.Context, agentID, name, content, envContent, configHash string, targetRevision, expectedVersion int64, at time.Time) (ComposeStack, bool, error) {
+	q := `UPDATE compose_stacks
+		SET content = ?, env_content = ?, config_hash = ?, version = version + 1,
+		    active_revision = ?, updated_at = ?
+		WHERE agent_id = ? AND name = ? AND version = ?
+		RETURNING ` + composeStackColumns
+	updated, err := d.composeStackViaReturning(ctx, q,
+		content, envContent, configHash, targetRevision, timeToUnix(at), agentID, name, expectedVersion)
+	if errors.Is(err, ErrNotFound) {
+		if _, gerr := d.GetComposeStack(ctx, agentID, name); gerr != nil {
+			return ComposeStack{}, false, gerr
+		}
+		return ComposeStack{}, false, nil
+	}
+	if err != nil {
+		return ComposeStack{}, false, gerror.Wrap(err, "回滚编排项目失败")
+	}
 	return updated, true, nil
 }
 

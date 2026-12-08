@@ -59,9 +59,10 @@ type DetailRes struct {
 	ContainersError string                      `json:"containers_error,omitempty"`
 }
 type ConfigRes struct {
-	Content    string `json:"content"`
-	EnvContent string `json:"env_content"`
-	Version    int64  `json:"version"`
+	Content       string `json:"content"`
+	EnvContent    string `json:"env_content"`
+	Version       int64  `json:"version"`
+	ActiveVersion int64  `json:"active_version,omitempty"`
 }
 type DeleteRes struct {
 	Name       string      `json:"name"`

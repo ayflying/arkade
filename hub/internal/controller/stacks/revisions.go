@@ -5,11 +5,11 @@ package stacks
 // 安全与并发原则：
 //   - 漂移对比与历史版本详情均可能涉及 .env 敏感信息，统一要求 PermManage 且加 Cache-Control: no-store；
 //   - 漂移解决绝不做三方自动合并，强制用户显式选择 adopt_live 或 push_hub，并用 CAS 版本锁防并发覆盖；
-//   - 回滚只产生新的递增版本并追加 revision 记录，不破坏已有历史时间轴。
+//   - 回滚通过 CAS 乐观锁将 active_revision 切回目标历史版本，不再重复追加回滚快照；
+//     后续再次编辑保存时按历史最大版本号 + 1 连续生成新版本，不覆盖历史记录。
 
 import (
 	"context"
-	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -152,7 +152,7 @@ func (c *Controller) DriftResolve(ctx context.Context, r *api.DriftResolveReq) (
 		_ = c.d.DB.RecordComposeRevision(ctx, store.ComposeStackRevision{
 			AgentID:    r.AgentID,
 			StackName:  r.Name,
-			Version:    updated.Version,
+			Version:    updated.EffectiveRevision(),
 			Content:    updated.Content,
 			EnvContent: updated.EnvContent,
 			ConfigHash: updated.ConfigHash,
@@ -217,12 +217,13 @@ func (c *Controller) ListRevisions(ctx context.Context, r *api.RevisionsReq) (*a
 	if err != nil {
 		return nil, c.storeError(err, "查询配置历史版本失败")
 	}
+	activeVer := rec.EffectiveRevision()
 	// 兼容存量老编排：若尚未产生任何历史记录，把当前版本补记为初始快照。
 	if len(revs) == 0 {
 		seed := store.ComposeStackRevision{
 			AgentID:    rec.AgentID,
 			StackName:  rec.Name,
-			Version:    rec.Version,
+			Version:    activeVer,
 			Content:    rec.Content,
 			EnvContent: rec.EnvContent,
 			ConfigHash: rec.ConfigHash,
@@ -243,12 +244,13 @@ func (c *Controller) ListRevisions(ctx context.Context, r *api.RevisionsReq) (*a
 			Note:       item.Note,
 			HasEnv:     strings.TrimSpace(item.EnvContent) != "",
 			CreatedAt:  item.CreatedAt.Unix(),
-			IsCurrent:  item.Version == rec.Version,
+			IsCurrent:  item.Version == activeVer,
 		})
 	}
 	return &api.RevisionsRes{
 		Name:           r.Name,
 		CurrentVersion: rec.Version,
+		ActiveVersion:  activeVer,
 		Revisions:      items,
 	}, nil
 }
@@ -276,6 +278,7 @@ func (c *Controller) GetRevision(ctx context.Context, r *api.RevisionDetailReq) 
 		Name:               r.Name,
 		Version:            rev.Version,
 		CurrentVersion:     rec.Version,
+		ActiveVersion:      rec.EffectiveRevision(),
 		ConfigHash:         rev.ConfigHash,
 		Source:             rev.Source,
 		Note:               rev.Note,
@@ -287,7 +290,7 @@ func (c *Controller) GetRevision(ctx context.Context, r *api.RevisionDetailReq) 
 	}, nil
 }
 
-// RollbackRevision 将编排配置回滚到指定历史版本（生成递增新版本，可选立即部署）。
+// RollbackRevision 将编排配置回滚到指定历史版本（将当前标记切回目标版本，不重复创建快照，可选立即部署）。
 func (c *Controller) RollbackRevision(ctx context.Context, r *api.RevisionRollbackReq) (*api.RevisionRollbackRes, error) {
 	if err := c.check(ctx, r.AgentID, r.Name, user.PermManage); err != nil {
 		return nil, err
@@ -317,25 +320,13 @@ func (c *Controller) RollbackRevision(ctx context.Context, r *api.RevisionRollba
 	}
 
 	hash := comp.ProjectHash(rev.Content, rev.EnvContent)
-	updated, ok, uerr := c.d.DB.UpdateComposeProject(ctx, r.AgentID, r.Name, rev.Content, rev.EnvContent, hash, p.CurrentVersion, time.Now().UTC())
+	updated, ok, uerr := c.d.DB.RollbackComposeProject(ctx, r.AgentID, r.Name, rev.Content, rev.EnvContent, hash, targetVer, p.CurrentVersion, time.Now().UTC())
 	if uerr != nil {
 		return nil, c.storeError(uerr, "编排不存在")
 	}
 	if !ok {
 		return nil, controller.Failure("conflict", "编排已被他人修改，请刷新后重试")
 	}
-	_ = c.d.DB.RecordComposeRevision(ctx, store.ComposeStackRevision{
-		AgentID:    r.AgentID,
-		StackName:  r.Name,
-		Version:    updated.Version,
-		Content:    updated.Content,
-		EnvContent: updated.EnvContent,
-		ConfigHash: updated.ConfigHash,
-		Source:     "rollback",
-		OperatorID: c.currentOperatorID(ctx),
-		Note:       fmt.Sprintf("从 v%d 回滚到 v%d", cur.Version, targetVer),
-		CreatedAt:  updated.UpdatedAt,
-	}, store.DefaultMaxStackRevisions)
 
 	syncOK := false
 	syncHint := "已回滚配置到 Hub，请确认后手动部署"
@@ -355,7 +346,7 @@ func (c *Controller) RollbackRevision(ctx context.Context, r *api.RevisionRollba
 			RegistryAuths: regAuths,
 		})
 		if ce != nil {
-			syncHint = "Hub 已回滚到新版本，但下发部署失败：" + ce.Message
+			syncHint = "Hub 已回滚到目标版本，但下发部署失败：" + ce.Message
 		} else {
 			syncOK = true
 			syncHint = ""
@@ -363,12 +354,15 @@ func (c *Controller) RollbackRevision(ctx context.Context, r *api.RevisionRollba
 		}
 	}
 
-	c.d.Log.Info("回滚编排配置版本", "agent", r.AgentID, "name", r.Name, "target", targetVer, "new_version", updated.Version, "deploy", p.Deploy, "sync_ok", syncOK)
+	fromVer := cur.EffectiveRevision()
+	activeVer := updated.EffectiveRevision()
+	c.d.Log.Info("回滚编排配置版本", "agent", r.AgentID, "name", r.Name, "from", fromVer, "target", targetVer, "active_version", activeVer, "lock_version", updated.Version, "deploy", p.Deploy, "sync_ok", syncOK)
 	return &api.RevisionRollbackRes{
 		Name:          r.Name,
-		FromVersion:   cur.Version,
+		FromVersion:   fromVer,
 		TargetVersion: targetVer,
 		NewVersion:    updated.Version,
+		ActiveVersion: activeVer,
 		ConfigHash:    updated.ConfigHash,
 		Deployed:      p.Deploy,
 		SyncOK:        syncOK,

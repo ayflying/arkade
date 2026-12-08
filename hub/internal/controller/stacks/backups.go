@@ -212,7 +212,7 @@ func (c *Controller) RestoreBackup(ctx context.Context, r *api.BackupRestoreReq)
 				_ = c.d.DB.RecordComposeRevision(ctx, store.ComposeStackRevision{
 					AgentID:    r.AgentID,
 					StackName:  r.Name,
-					Version:    updated.Version,
+					Version:    updated.EffectiveRevision(),
 					Content:    updated.Content,
 					EnvContent: updated.EnvContent,
 					ConfigHash: updated.ConfigHash,

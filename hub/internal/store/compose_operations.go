@@ -170,23 +170,24 @@ func (d *DB) PrepareComposeOperation(ctx context.Context, req ComposeOperationRe
 			stack = ComposeStack{
 				ID: req.StackID, AgentID: req.AgentID, Name: req.Name,
 				Content: *req.SaveContent, ConfigHash: req.ConfigHash,
-				Version: 1, CreatedAt: now, UpdatedAt: now,
+				Version: 1, ActiveRevision: 1, CreatedAt: now, UpdatedAt: now,
 			}
 			if req.SaveEnv != nil {
 				stack.EnvContent = *req.SaveEnv
 			}
 			sc := dao.ComposeStacks.Columns()
 			if _, e = tx.Model(dao.ComposeStacks.Table()).Ctx(ctx).Data(do.ComposeStacks{
-				Id:         stack.ID,
-				AgentId:    stack.AgentID,
-				Name:       stack.Name,
-				Content:    stack.Content,
-				EnvContent: stack.EnvContent,
-				ConfigHash: stack.ConfigHash,
-				Version:    stack.Version,
-				CreatedAt:  timeToUnix(now),
-				UpdatedAt:  timeToUnix(now),
-				SyncedAt:   0,
+				Id:             stack.ID,
+				AgentId:        stack.AgentID,
+				Name:           stack.Name,
+				Content:        stack.Content,
+				EnvContent:     stack.EnvContent,
+				ConfigHash:     stack.ConfigHash,
+				Version:        stack.Version,
+				ActiveRevision: stack.ActiveRevision,
+				CreatedAt:      timeToUnix(now),
+				UpdatedAt:      timeToUnix(now),
+				SyncedAt:       0,
 			}).Insert(); e != nil {
 				return normalizeExecError(e, "创建编排")
 			}
@@ -254,7 +255,7 @@ func (d *DB) PrepareComposeOperation(ctx context.Context, req ComposeOperationRe
 		_ = d.RecordComposeRevision(ctx, ComposeStackRevision{
 			AgentID:    stack.AgentID,
 			StackName:  stack.Name,
-			Version:    stack.Version,
+			Version:    stack.EffectiveRevision(),
 			Content:    stack.Content,
 			EnvContent: stack.EnvContent,
 			ConfigHash: stack.ConfigHash,
@@ -274,7 +275,9 @@ func composeStackViaReturningTx(ctx context.Context, tx gdb.TX, s ComposeStack, 
 	c := dao.ComposeStacks.Columns()
 	q := `UPDATE ` + dao.ComposeStacks.Table() + `
 	      SET ` + c.Content + ` = ?, ` + c.EnvContent + ` = ?, ` + c.ConfigHash + ` = ?,
-	          ` + c.Version + ` = ` + c.Version + ` + 1, ` + c.UpdatedAt + ` = ?
+	          ` + c.Version + ` = ` + c.Version + ` + 1,
+	          ` + c.ActiveRevision + ` = ` + nextActiveRevisionExpr + `,
+	          ` + c.UpdatedAt + ` = ?
 	      WHERE ` + c.Id + ` = ? AND ` + c.AgentId + ` = ? AND ` + c.Name + ` = ? AND ` + c.Version + ` = ?
 	      RETURNING ` + strings.Join(composeStackFields(), ", ")
 	one, err := tx.GetOne(q, s.Content, s.EnvContent, configHash, timeToUnix(now),

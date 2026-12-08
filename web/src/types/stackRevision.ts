@@ -67,6 +67,8 @@ export interface RevisionSummary {
 export interface RevisionsResponse {
   name: string
   current_version: number
+  /** 当前生效的历史版本号（回滚到 v3 时为 3，不与乐观锁 current_version 混用） */
+  active_version?: number
   revisions: RevisionSummary[]
 }
 
@@ -74,6 +76,7 @@ export interface RevisionDetailResponse {
   name: string
   version: number
   current_version: number
+  active_version?: number
   config_hash: string
   source: string
   note?: string
@@ -89,6 +92,7 @@ export interface RevisionRollbackResponse {
   from_version: number
   target_version: number
   new_version: number
+  active_version?: number
   config_hash: string
   deployed: boolean
   sync_ok: boolean

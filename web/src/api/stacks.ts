@@ -210,10 +210,12 @@ export async function getStack(agentId: string, name: string): Promise<StackDeta
  */
 export async function getStackConfig(agentId: string, name: string): Promise<StackConfig> {
   const res = await httpGet<Partial<StackConfig>>(`${stackPath(agentId, name)}/config`)
+  const version = typeof res.version === 'number' ? res.version : 0
   return {
     content: typeof res.content === 'string' ? res.content : '',
     env_content: typeof res.env_content === 'string' ? res.env_content : '',
-    version: typeof res.version === 'number' ? res.version : 0
+    version,
+    active_version: typeof res.active_version === 'number' && res.active_version > 0 ? res.active_version : version
   }
 }
 

@@ -26,8 +26,9 @@ type ComposeStacksColumns struct {
 	Name       string //
 	Content    string //
 	ConfigHash string //
-	Version    string //
-	CreatedAt  string //
+	Version        string //
+	ActiveRevision string //
+	CreatedAt      string //
 	UpdatedAt  string //
 	SyncedAt   string //
 	EnvContent string //
@@ -40,8 +41,9 @@ var composeStacksColumns = ComposeStacksColumns{
 	Name:       "name",
 	Content:    "content",
 	ConfigHash: "config_hash",
-	Version:    "version",
-	CreatedAt:  "created_at",
+	Version:        "version",
+	ActiveRevision: "active_revision",
+	CreatedAt:      "created_at",
 	UpdatedAt:  "updated_at",
 	SyncedAt:   "synced_at",
 	EnvContent: "env_content",
