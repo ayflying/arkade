@@ -33,6 +33,7 @@ const tableSrc = readFileSync(
   join(srcDir, 'components', 'container', 'ContainerMountsTable.vue'),
   'utf8'
 )
+const apiSrc = readFileSync(join(srcDir, 'api', 'containers.ts'), 'utf8')
 const viewSrc = readFileSync(join(srcDir, 'views', 'ContainerDetailView.vue'), 'utf8')
 const typeSrc = readFileSync(join(srcDir, 'types', 'container.ts'), 'utf8')
 const routerSrc = readFileSync(join(srcDir, 'router', 'index.ts'), 'utf8')
@@ -49,9 +50,14 @@ check(
   /不要从 `source` 截取反推/.test(typeSrc)
 )
 check(
-  '表格: 打开判据用 name，不是 source',
-  /mount\.type === 'volume' && mount\.name !== ''/.test(tableSrc),
-  '判据必须同时要求 volume 类型与非空卷名'
+  'API: normalizeMount 保留后端下发的卷名 name',
+  /function normalizeMount[\s\S]{0,450}raw\.name/.test(apiSrc),
+  'normalizeMount 丢弃 name 会导致所有卷挂载都变成无卷名'
+)
+check(
+  '表格: 打开判据用 name 且防御 undefined，不是 source',
+  /mount\.type === 'volume' && \(mount\.name \?\? ''\) !== ''/.test(tableSrc),
+  '判据必须同时要求 volume 类型、防御 undefined 并要求非空卷名'
 )
 check(
   '表格: 不接受从 source 截取卷名',

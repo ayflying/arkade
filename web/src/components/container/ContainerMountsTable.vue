@@ -42,9 +42,12 @@ const emit = defineEmits<{
  * 该挂载能否在「卷文件」里打开。
  *
  * 只认 volume + 非空卷名：tmpfs 根本不在磁盘上，bind 没有卷名。
+ * 必须用 `(mount.name ?? '') !== ''` 而非 `mount.name !== ''`：
+ * `name` 在协议中带 `omitempty`，缺失时为 `undefined`，`undefined !== ''`
+ * 会误判为可打开，导致点「打开文件」被父组件静默拦截。
  */
 function isOpenable(mount: ContainerMount): boolean {
-  return mount.type === 'volume' && mount.name !== ''
+  return mount.type === 'volume' && (mount.name ?? '') !== ''
 }
 
 const columns = computed<DataTableColumns<ContainerMount>>(() => [

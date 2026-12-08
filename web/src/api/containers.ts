@@ -69,12 +69,17 @@ function normalizeNetwork(raw: ContainerNetwork): ContainerNetwork {
 }
 
 function normalizeMount(raw: ContainerMount): ContainerMount {
-  return {
+  const mount: ContainerMount = {
     type: typeof raw.type === 'string' ? raw.type : '',
     source: typeof raw.source === 'string' ? raw.source : '',
     destination: typeof raw.destination === 'string' ? raw.destination : '',
     read_only: raw.read_only === true
   }
+  // 保留后端下发的具名卷名（协议 omitempty，仅 volume 类型存在），绝不从 source 截取反推
+  if (typeof raw.name === 'string' && raw.name !== '') {
+    mount.name = raw.name
+  }
+  return mount
 }
 
 /**

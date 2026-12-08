@@ -131,7 +131,21 @@ setResponse(
     network_mode: 'bridge',
     command: ['nginx', '-g', 'daemon off;'],
     networks: [{ name: 'bridge', ip_address: '172.17.0.2' }],
-    mounts: [{ type: 'volume', source: 'data', destination: '/data', read_only: true }],
+    mounts: [
+      {
+        type: 'volume',
+        source: '/var/lib/docker/volumes/act-runner_runner-data/_data',
+        destination: '/data',
+        read_only: true,
+        name: 'act-runner_runner-data'
+      },
+      {
+        type: 'bind',
+        source: '/var/run/docker.sock',
+        destination: '/var/run/docker.sock',
+        read_only: false
+      }
+    ],
     published_ports: [
       { host_ip: '0.0.0.0', host_port: 8080, container_port: 80, protocol: 'tcp' }
     ],
@@ -195,7 +209,14 @@ check('详情: created 不合法时也不崩（保留空串）', zero.created ==
 
 check('详情: command 保留数组', detail.command.length === 3 && detail.command[0] === 'nginx')
 check('详情: networks 解出', detail.networks.length === 1 && detail.networks[0].ip_address === '172.17.0.2')
-check('详情: mounts 解出且 read_only', detail.mounts.length === 1 && detail.mounts[0].read_only === true)
+check(
+  '详情: mounts 解出且保留 volume 卷名',
+  detail.mounts.length === 2 &&
+    detail.mounts[0].read_only === true &&
+    detail.mounts[0].name === 'act-runner_runner-data' &&
+    detail.mounts[1].name === undefined,
+  JSON.stringify(detail.mounts)
+)
 check('详情: published_ports 解出', detail.published_ports.length === 1)
 check(
   '详情: exposed_ports 是字符串数组（"80/tcp" 形式）',
