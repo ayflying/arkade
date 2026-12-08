@@ -34,9 +34,13 @@ const (
 	// 容器标签：compose v2 写在容器上的项目元数据。
 	labelComposeConfigFiles = "com.docker.compose.project.config_files"
 	labelComposeWorkingDir  = "com.docker.compose.project.working_dir"
+	// Portainer 2.x（stack.env）或 docker compose --env-file 写入的环境文件标签。
+	labelComposeEnvFile = "com.docker.compose.project.environment_file"
 
 	// maxComposeSourceBytes 是单份 compose 文件上限，对齐 ScanImportSafety。
 	maxComposeSourceBytes = 1 << 20
+	// maxComposeEnvBytes 是同目录环境变量文件上限，对齐 compose.ValidateEnvContent。
+	maxComposeEnvBytes = 256 * 1024
 
 	// maxWorkingDirLen 限制工作目录长度（防御异常长的标签值）。
 	maxWorkingDirLen = 512
@@ -97,10 +101,24 @@ func sourceBlocked(format string, args ...any) error {
 	return &SourceBlockerError{Reason: fmt.Sprintf(format, args...)}
 }
 
+// ComposeSourceData 是一次 compose.source 读取到的完整文本（YAML + 同目录环境文件）。
+type ComposeSourceData struct {
+	Content    string
+	EnvContent string
+}
+
+// ComposeSourceWithEnvRuntime 是扩展能力：同时读回外部编排的 compose 文件与同目录环境变量文件。
+type ComposeSourceWithEnvRuntime interface {
+	RunComposeSourceWithEnv(ctx context.Context, name string) (ComposeSourceData, error)
+	RunComposeSourceRawWithEnv(ctx context.Context, name string) (ComposeSourceData, error)
+}
+
 // composeSourceDoc 是 helper 返回的读取结果。
 type composeSourceDoc struct {
 	// ContentBase64 是文件内容（base64）。
 	ContentBase64 string `json:"content_base64,omitempty"`
+	// EnvBase64 是同目录环境变量文件内容（base64，可选）。
+	EnvBase64 string `json:"env_base64,omitempty"`
 	// Error 是 helper 侧给出的固定中文原因（不含路径）。
 	Error string `json:"error,omitempty"`
 }
@@ -109,36 +127,38 @@ type composeSourceDoc struct {
 type composeSourceRequest struct {
 	// ConfigFile 是**相对于 /source 的路径**，不是宿主绝对路径。
 	ConfigFile string `json:"config_file"`
+	// EnvFile 是相对于 /source 的环境变量文件路径（如 stack.env 或 .env）。
+	EnvFile string `json:"env_file,omitempty"`
+	// EnvRequired 表示该环境文件来自容器显式声明，不存在时必须报错而非忽略。
+	EnvRequired bool `json:"env_required,omitempty"`
 }
 
-// RunComposeSource 反查项目配置并读回内容。
-//
-// 返回的是原始 compose 内容与哈希；安全扫描由上层（handler）再做一次过滤，
-// 这样 runtime 层不必知道 compose 的语义规则。
-//
-// **capability 与 raw 路径一致**（都加 DAC_READ_SEARCH）：
-// 用户的明确要求是"容器可管理 + 读取统一"——自动接管如果读不到 0600 的配置，
-// 就会出现"手动能看、自动接管却说权限不足"的分裂行为，那更难解释也更难用。
-// 挂载范围、no-follow、nlink 校验、只读挂载全部不变，因此可读面没有扩大。
-//
-// 两条路径的差别**只在 handler 层**：raw 决定有阻塞时是否仍然回传内容。
+// RunComposeSource 反查项目配置并读回内容（保留旧接口签名，仅返回 YAML 正文）。
 func (e *engine) RunComposeSource(ctx context.Context, name string) (string, error) {
-	return e.runComposeSource(ctx, name, true)
+	data, err := e.runComposeSourceWithEnv(ctx, name, true)
+	return data.Content, err
 }
 
-// RunComposeSourceRaw 是显式查看/编辑路径。
-//
-// 与 RunComposeSource 读取完全相同（含 capability）；
-// 区别在 handler：raw 模式下即使有导入阻塞也会回传原文，
-// 便于用户查看/编辑含 env_file、build 的编排。
+// RunComposeSourceRaw 是显式查看/编辑路径（保留旧接口签名，仅返回 YAML 正文）。
 func (e *engine) RunComposeSourceRaw(ctx context.Context, name string) (string, error) {
-	return e.runComposeSource(ctx, name, true)
+	data, err := e.runComposeSourceWithEnv(ctx, name, true)
+	return data.Content, err
 }
 
-// runComposeSource 是两条公开入口的共同实现。
-func (e *engine) runComposeSource(ctx context.Context, name string, readSearch bool) (content string, err error) {
+// RunComposeSourceWithEnv 反查项目配置并一并读回同目录环境变量文件（.env 或标签声明的 stack.env）。
+func (e *engine) RunComposeSourceWithEnv(ctx context.Context, name string) (ComposeSourceData, error) {
+	return e.runComposeSourceWithEnv(ctx, name, true)
+}
+
+// RunComposeSourceRawWithEnv 是显式查看/编辑路径（同时返回 compose 与同目录环境变量文件）。
+func (e *engine) RunComposeSourceRawWithEnv(ctx context.Context, name string) (ComposeSourceData, error) {
+	return e.runComposeSourceWithEnv(ctx, name, true)
+}
+
+// runComposeSourceWithEnv 是两条公开入口的共同实现。
+func (e *engine) runComposeSourceWithEnv(ctx context.Context, name string, readSearch bool) (ComposeSourceData, error) {
 	if strings.TrimSpace(name) == "" {
-		return "", errors.New("编排项目名不能为空")
+		return ComposeSourceData{}, errors.New("编排项目名不能为空")
 	}
 
 	// 总时限在**入口**就建立：resolve 也要查引擎容器列表，
@@ -146,53 +166,61 @@ func (e *engine) runComposeSource(ctx context.Context, name string, readSearch b
 	ctx, cancel := context.WithTimeout(ctx, helperTimeout)
 	defer cancel()
 
-	workDir, configRel, err := e.resolveComposeSource(ctx, name)
+	workDir, configRel, envRel, envRequired, err := e.resolveComposeSourceSpec(ctx, name)
 	if err != nil {
-		return "", err
+		return ComposeSourceData{}, err
 	}
 
-	reqJSON, err := json.Marshal(composeSourceRequest{ConfigFile: configRel})
+	reqJSON, err := json.Marshal(composeSourceRequest{
+		ConfigFile:  configRel,
+		EnvFile:     envRel,
+		EnvRequired: envRequired,
+	})
 	if err != nil {
-		return "", fmt.Errorf("序列化请求失败: %w", err)
+		return ComposeSourceData{}, fmt.Errorf("序列化请求失败: %w", err)
 	}
 
 	raw, err := e.runHelper(ctx, helperSpec{
 		// 隐藏子命令：固定从 /source 读，不接受挂载点参数。
-		cmd: []string{"compose-source-helper"},
-		// ============================ helper 必须带上 Agent 的挂载根 ============================
-		// Agent 是容器时，编排放置的目录是**宿主路径**；helper 同样是新容器，
-		// 只挂 Agent 自己的容器内路径（/arkade/external/...）是挂不到的——
-		// 那里只有宿主机上恰好存在同名路径时才看得到东西。
-		//
-		// 所以：宿主机目录按**宿主路径**挂进来；Agent 内存路径额外挂一份。
-		// 真正要读的那份在宿主挂载里，容器内路径只是兜底与排障便利。
+		cmd:          []string{"compose-source-helper"},
 		mounts:       e.composeSourceMounts(workDir),
 		request:      reqJSON,
 		responsePath: helperSourceResponsePath,
-		// 只有 raw 路径会加 DAC_READ_SEARCH。
-		readSearch: readSearch,
+		readSearch:   readSearch,
 	})
 	if err != nil {
-		return "", err
+		return ComposeSourceData{}, err
 	}
 
 	var doc composeSourceDoc
 	if jerr := json.Unmarshal(raw, &doc); jerr != nil {
-		return "", errors.New("编排来源助手返回了无法解析的结果")
+		return ComposeSourceData{}, errors.New("编排来源助手返回了无法解析的结果")
 	}
 	if doc.Error != "" {
 		// helper 给出的原因是我方固定文案（不含路径），属于"项目当前不能接管"，
 		// 而不是本次调用故障——原样作为 blocker 上抛。
-		return "", &SourceBlockerError{Reason: doc.Error}
+		return ComposeSourceData{}, &SourceBlockerError{Reason: doc.Error}
 	}
 	data, derr := base64.StdEncoding.DecodeString(doc.ContentBase64)
 	if derr != nil {
-		return "", errors.New("编排来源助手返回了无效内容")
+		return ComposeSourceData{}, errors.New("编排来源助手返回了无效内容")
 	}
 	if len(data) > maxComposeSourceBytes {
-		return "", errors.New("编排文件超过 1MB 上限")
+		return ComposeSourceData{}, errors.New("编排文件超过 1MB 上限")
 	}
-	return string(data), nil
+
+	var envContent string
+	if doc.EnvBase64 != "" {
+		envBytes, eerr := base64.StdEncoding.DecodeString(doc.EnvBase64)
+		if eerr != nil {
+			return ComposeSourceData{}, errors.New("编排来源助手返回了无效环境变量内容")
+		}
+		if len(envBytes) > maxComposeEnvBytes {
+			return ComposeSourceData{}, errors.New("环境变量文件超过 256KB 上限")
+		}
+		envContent = string(envBytes)
+	}
+	return ComposeSourceData{Content: string(data), EnvContent: envContent}, nil
 }
 
 // readonlyBind 构造一个只读 bind 挂载，且**禁止** daemon 创建缺失目录。
@@ -243,41 +271,49 @@ func (e *engine) containerPathToHost(p string) (string, bool) {
 	return strings.TrimSuffix(e.hostRoot, "/") + p[len(mount):], true
 }
 
-// resolveComposeSource 从容器标签反查工作目录与相对配置文件路径。
-//
-// 规则（Lead 指定）：
-//   - 同项目所有非 oneoff 容器的 config_files / working_dir 必须**一致**，
-//     不一致就拒绝（说明这个项目本身状态矛盾，读哪一份都可能错）；
-//   - 只支持**单配置文件**，多文件给明确原因；
-//   - 工作目录必须绝对、已规范化、非 root T、且不在禁止的顶层目录；
-//   - 配置文件必须在该工作目录**之内**（相对路径不含 ..）。
+// resolveComposeSource 保留既有两返回值签名供单测与调用方使用。
 func (e *engine) resolveComposeSource(ctx context.Context, name string) (workDir, configRel string, err error) {
+	workDir, configRel, _, _, err = e.resolveComposeSourceSpec(ctx, name)
+	return workDir, configRel, err
+}
+
+// resolveComposeSourceSpec 从容器标签反查工作目录、配置文件与环境变量文件相对路径。
+//
+// 环境变量文件定位规则：
+//   - 若容器带有 com.docker.compose.project.environment_file（Portainer 2.x 的 stack.env
+//     或 docker compose --env-file），则按标签路径严格校验位于工作目录之内且标记 envRequired=true；
+//   - 若容器未带该标签，则默认探测工作目录同级的 .env（envRequired=false，不存在即视为无 env）。
+func (e *engine) resolveComposeSourceSpec(ctx context.Context, name string) (workDir, configRel, envRel string, envRequired bool, err error) {
 	labels, err := e.collectProjectLabels(ctx, name)
 	if err != nil {
-		return "", "", err
+		return "", "", "", false, err
 	}
 	if len(labels) == 0 {
-		return "", "", sourceBlocked("引擎里没有名为 %q 的编排项目，找不到可读取的配置来源", name)
+		return "", "", "", false, sourceBlocked("引擎里没有名为 %q 的编排项目，找不到可读取的配置来源", name)
 	}
 
 	wd := labels[0][labelComposeWorkingDir]
 	cf := labels[0][labelComposeConfigFiles]
-	// 所有容器的这两个标签必须一致。
+	ef := labels[0][labelComposeEnvFile]
+	// 所有容器的配置与环境来源标签必须一致。
 	for _, l := range labels[1:] {
 		if l[labelComposeWorkingDir] != wd || l[labelComposeConfigFiles] != cf {
-			return "", "", sourceBlocked("该项目各容器声明的配置来源标签不一致，无法确定该读哪一份配置")
+			return "", "", "", false, sourceBlocked("该项目各容器声明的配置来源标签不一致，无法确定该读哪一份配置")
+		}
+		if l[labelComposeEnvFile] != ef {
+			return "", "", "", false, sourceBlocked("该项目各容器声明的环境变量文件标签不一致，无法确定该读哪一份配置")
 		}
 	}
 	if strings.TrimSpace(wd) == "" {
-		return "", "", sourceBlocked("该项目没有声明工作目录标签，无法定位配置所在目录")
+		return "", "", "", false, sourceBlocked("该项目没有声明工作目录标签，无法定位配置所在目录")
 	}
 	if strings.TrimSpace(cf) == "" {
-		return "", "", sourceBlocked("该项目没有声明配置文件标签，无法定位配置文件")
+		return "", "", "", false, sourceBlocked("该项目没有声明配置文件标签，无法定位配置文件")
 	}
 
 	cleanWD, werr := validateWorkingDir(wd)
 	if werr != nil {
-		return "", "", werr
+		return "", "", "", false, werr
 	}
 
 	// config_files 是逗号分隔的列表。路径里含逗号会被切错，
@@ -289,33 +325,52 @@ func (e *engine) resolveComposeSource(ctx context.Context, name string) (workDir
 		}
 	}
 	if len(files) == 0 {
-		return "", "", sourceBlocked("该项目没有声明任何配置文件")
+		return "", "", "", false, sourceBlocked("该项目没有声明任何配置文件")
 	}
 	if len(files) > 1 {
-		return "", "", sourceBlocked(
+		return "", "", "", false, sourceBlocked(
 			"该项目使用了多个配置文件（%d 个），首版仅支持单配置文件的项目", len(files))
 	}
 
-	rel, rerr := relativeConfigPath(cleanWD, files[0])
+	rel, rerr := relativeProjectPath(cleanWD, files[0], "配置文件")
 	if rerr != nil {
-		return "", "", rerr
+		return "", "", "", false, rerr
+	}
+
+	// 解析环境变量文件路径：显式标签优先（如 Portainer stack.env），否则默认探测 .env。
+	envRel = ".env"
+	envRequired = false
+	if strings.TrimSpace(ef) != "" {
+		var envFiles []string
+		for _, part := range strings.Split(ef, ",") {
+			if p := strings.TrimSpace(part); p != "" {
+				envFiles = append(envFiles, p)
+			}
+		}
+		if len(envFiles) > 1 {
+			return "", "", "", false, sourceBlocked(
+				"该项目使用了多个环境变量文件（%d 个），暂不支持自动导入", len(envFiles))
+		}
+		if len(envFiles) == 1 {
+			erel, eerr := relativeProjectPath(cleanWD, envFiles[0], "环境变量文件")
+			if eerr != nil {
+				return "", "", "", false, eerr
+			}
+			envRel = erel
+			envRequired = true
+		}
 	}
 
 	// ============================ 容器化部署的路径换算 ============================
 	// 安全校验全部作用在**标签里的宿主机路径**上（那才是"这个项目声明了什么"），
 	// 校验通过后才换算成本进程容器内可见的路径去挂载。
-	//
-	// 顺序很重要：先换算再校验会把容器内前缀（/arkade/external）当成工作目录，
-	// 让它看起来总是"合法"，等于跳过了对真实来源的检查。
 	mountDir, ok := e.hostPath(cleanWD)
 	if !ok {
-		// 宿主目录没有挂进 Agent：如实报告"读不到"，
-		// 不猜一个相近路径去试——那会把别的目录当成这个项目的配置。
-		return "", "", sourceBlocked(
+		return "", "", "", false, sourceBlocked(
 			"该项目位于宿主机目录 %s，但该目录没有挂载进 Agent 容器，因此读不到配置；"+
 				"如需在 Arkade 里查看或编辑，请在部署时把该目录只读挂给 Agent", cleanWD)
 	}
-	return mountDir, rel, nil
+	return mountDir, rel, envRel, envRequired, nil
 }
 
 // collectProjectLabels 取指定项目所有非 oneoff 容器的标签。
@@ -398,23 +453,28 @@ func validateWorkingDir(p string) (string, error) {
 
 // relativeConfigPath 把配置文件的绝对路径换算成相对工作目录的路径。
 func relativeConfigPath(workDir, configFile string) (string, error) {
-	if strings.ContainsAny(configFile, "\x00\\") {
-		return "", sourceBlocked("配置文件路径包含非法字符，已拒绝")
+	return relativeProjectPath(workDir, configFile, "配置文件")
+}
+
+// relativeProjectPath 把工作目录内文件的绝对路径换算成相对路径，严格禁止越出工作目录。
+func relativeProjectPath(workDir, targetFile, label string) (string, error) {
+	if strings.ContainsAny(targetFile, "\x00\\") {
+		return "", sourceBlocked("%s路径包含非法字符，已拒绝", label)
 	}
-	if !path.IsAbs(configFile) {
-		return "", sourceBlocked("配置文件路径不是绝对路径，无法定位")
+	if !path.IsAbs(targetFile) {
+		return "", sourceBlocked("%s路径不是绝对路径，无法定位", label)
 	}
-	clean := path.Clean(configFile)
-	if clean != configFile {
-		return "", sourceBlocked("配置文件路径不是规范路径，已拒绝")
+	clean := path.Clean(targetFile)
+	if clean != targetFile {
+		return "", sourceBlocked("%s路径不是规范路径，已拒绝", label)
 	}
 	// 必须严格位于工作目录之内（不是工作目录本身，那是个目录）。
 	if !strings.HasPrefix(clean, workDir+"/") {
-		return "", sourceBlocked("配置文件不在该项目的工作目录之内，超出可读取范围，已拒绝")
+		return "", sourceBlocked("%s不在该项目的工作目录之内，超出可读取范围，已拒绝", label)
 	}
 	rel := clean[len(workDir)+1:]
 	if rel == "" || rel == "." {
-		return "", sourceBlocked("配置文件路径无效")
+		return "", sourceBlocked("%s路径无效", label)
 	}
 	return rel, nil
 }

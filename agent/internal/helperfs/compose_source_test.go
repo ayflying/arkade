@@ -102,3 +102,49 @@ func contains(s, sub string) bool {
 	}
 	return false
 }
+
+// TestSourceReadOptionalAndRequiredEnvFile 验证同目录 .env 探测与显式 stack.env 读取边界。
+func TestSourceReadOptionalAndRequiredEnvFile(t *testing.T) {
+	requireLinux(t)
+	dir := t.TempDir()
+	if err := os.WriteFile(dir+"/docker-compose.yml", []byte("services:\n  app:\n    image: alpine\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = root.Close() }()
+
+	// 1. 可选 .env 不存在时正常跳过。
+	resp := readSourceFilesFromRoot(root, SourceRequest{ConfigFile: "docker-compose.yml", EnvFile: ".env", EnvRequired: false})
+	if resp.Error != "" || resp.EnvBase64 != "" || resp.ContentBase64 == "" {
+		t.Fatalf("可选 .env 缺失应忽略: %+v", resp)
+	}
+
+	// 2. 显式声明的 stack.env 缺失时必须报错，绝不静默丢弃。
+	resp = readSourceFilesFromRoot(root, SourceRequest{ConfigFile: "docker-compose.yml", EnvFile: "stack.env", EnvRequired: true})
+	if resp.Error == "" {
+		t.Fatal("显式声明的环境变量文件缺失必须报错")
+	}
+
+	// 3. 存在 stack.env 时应完整读回 base64。
+	wantEnv := "API_KEY=secret-123\nMODE=prod\n"
+	if err := os.WriteFile(dir+"/stack.env", []byte(wantEnv), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	resp = readSourceFilesFromRoot(root, SourceRequest{ConfigFile: "docker-compose.yml", EnvFile: "stack.env", EnvRequired: true})
+	if resp.Error != "" {
+		t.Fatalf("读取 stack.env 失败: %s", resp.Error)
+	}
+	gotEnv, err := base64.StdEncoding.DecodeString(resp.EnvBase64)
+	if err != nil || string(gotEnv) != wantEnv {
+		t.Fatalf("stack.env 内容不匹配: got=%q err=%v", string(gotEnv), err)
+	}
+
+	// 4. 越界 env 路径必须被拒。
+	resp = readSourceFilesFromRoot(root, SourceRequest{ConfigFile: "docker-compose.yml", EnvFile: "../secret.env", EnvRequired: true})
+	if resp.Error == "" {
+		t.Fatal("越界 env 路径必须被拒")
+	}
+}

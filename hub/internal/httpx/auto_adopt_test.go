@@ -12,11 +12,13 @@ import (
 )
 
 type autoBackendFake struct {
-	calls     []string
-	content   string
-	blockers  []string
-	badHash   bool
-	adoptFail bool
+	calls       []string
+	content     string
+	envContent  string
+	adoptedEnv  string
+	blockers    []string
+	badHash     bool
+	adoptFail   bool
 	// sourceErr 让"读配置这一步就失败"可被构造（模拟缺镜像、超时等环境问题）。
 	sourceErr *agentlink.ConnError
 }
@@ -30,18 +32,19 @@ func (f *autoBackendFake) ComposeSource(context.Context, string, string) (envelo
 	if f.sourceErr != nil {
 		return envelope.ComposeSourceResult{}, f.sourceErr
 	}
-	h := composeProjectHash(f.content, "")
+	h := composeProjectHash(f.content, f.envContent)
 	if f.badHash {
 		h = "bad"
 	}
-	return envelope.ComposeSourceResult{Name: "auto-test", Content: f.content, ConfigHash: h, Blockers: f.blockers}, nil
+	return envelope.ComposeSourceResult{Name: "auto-test", Content: f.content, EnvContent: f.envContent, ConfigHash: h, Blockers: f.blockers}, nil
 }
 func (f *autoBackendFake) ComposePreview(_ context.Context, _ string, p envelope.ComposePreviewPayload) (envelope.ComposePreviewResult, *agentlink.ConnError) {
 	f.calls = append(f.calls, "preview")
-	return envelope.ComposePreviewResult{CanImport: true, ConfigHash: composeProjectHash(p.Content, "")}, nil
+	return envelope.ComposePreviewResult{CanImport: true, ConfigHash: composeProjectHash(p.Content, p.EnvContent)}, nil
 }
 func (f *autoBackendFake) ComposeAdopt(_ context.Context, _ string, p envelope.ComposeAdoptPayload) (envelope.ComposeAdoptResult, *agentlink.ConnError) {
 	f.calls = append(f.calls, "adopt")
+	f.adoptedEnv = p.EnvContent
 	return envelope.ComposeAdoptResult{Adopted: !f.adoptFail, ConfigHash: p.ExpectedContentHash}, nil
 }
 func TestAutoAdoptSafeRegistrationAndIdempotence(t *testing.T) {
@@ -189,5 +192,32 @@ func TestAutoAdoptDependencyMissingIsRetryable(t *testing.T) {
 	}
 	if !strings.Contains(prev.Reason, "将按退避自动重试") {
 		t.Fatalf("可自愈失败应告知会自动重试，实际: %s", prev.Reason)
+	}
+}
+
+// TestAutoAdoptPreservesEnvContent 验证自动接管带 .env / stack.env 的外部编排时，
+// Hub 数据库记录与下发给 Agent 的 ComposeAdopt 均完整保留 EnvContent。
+func TestAutoAdoptPreservesEnvContent(t *testing.T) {
+	e := newTestEnv(t)
+	ctx := context.Background()
+	f := &autoBackendFake{
+		content:    "services:\n  hindsight:\n    image: hindsight:1.1.0\n",
+		envContent: "HINDSIGHT_API_KEY=demo-key\nMODE=prod\n",
+	}
+	a := newAutoAdopter(e.db, f, nil)
+	a.scan(ctx, "test-agent")
+
+	r, err := e.db.GetComposeStack(ctx, "test-agent", "auto-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.EnvContent != f.envContent {
+		t.Fatalf("Hub 记录未保留 EnvContent: got=%q want=%q", r.EnvContent, f.envContent)
+	}
+	if f.adoptedEnv != f.envContent {
+		t.Fatalf("ComposeAdopt 未下发 EnvContent: got=%q want=%q", f.adoptedEnv, f.envContent)
+	}
+	if r.ConfigHash != composeProjectHash(f.content, f.envContent) {
+		t.Fatalf("ConfigHash 未覆盖 EnvContent: %s", r.ConfigHash)
 	}
 }

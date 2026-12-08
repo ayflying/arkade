@@ -100,6 +100,9 @@ export async function getExternalStackConfig(
     readable: res.readable === true,
     ...(typeof res.reason === 'string' && res.reason !== '' ? { reason: res.reason } : {}),
     ...(typeof res.content === 'string' ? { content: res.content } : {}),
+    ...(typeof res.env_content === 'string' && res.env_content !== ''
+      ? { env_content: res.env_content }
+      : {}),
     ...(typeof res.config_hash === 'string' && res.config_hash !== ''
       ? { config_hash: res.config_hash }
       : {}),

@@ -42,8 +42,12 @@ type ComposeSourcePayload struct {
 // 刻意**不含**任何宿主路径：路径既无必要出现在前端，也不该进 Hub 数据库。
 // Blockers 只放固定的脱敏文案（字段名 + 原因），绝不含标量值原文。
 type ComposeSourceResult struct {
-	Name       string   `json:"name"`
-	Content    string   `json:"content,omitempty"`
+	Name    string `json:"name"`
+	Content string `json:"content,omitempty"`
+	// EnvContent 是同工作目录关联的环境变量文件内容（优先来自容器标签
+	// com.docker.compose.project.environment_file，如 Portainer 的 stack.env，
+	// 其次是工作目录默认 .env）；无环境文件或旧版 Agent 时省略。
+	EnvContent string   `json:"env_content,omitempty"`
 	ConfigHash string   `json:"config_hash,omitempty"`
 	Blockers   []string `json:"blockers,omitempty"`
 }

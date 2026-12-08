@@ -255,13 +255,13 @@ func (a *autoAdopter) adopt(ctx context.Context, agent, name string, known map[s
 		a.persist(ctx, agent, name, autoAdoptFailureState(prev, has, false, safeAutoReason(source.Blockers), time.Now()))
 		return
 	}
-	if source.Name != name || compose.ValidateContent(source.Content) != nil || source.ConfigHash != compose.ProjectHash(source.Content, "") {
+	if source.Name != name || compose.ValidateContent(source.Content) != nil || compose.ValidateEnv(source.EnvContent) != nil || source.ConfigHash != compose.ProjectHash(source.Content, source.EnvContent) {
 		a.persist(ctx, agent, name, autoAdoptFailureState(prev, has, false,
 			"项目配置为空、超限或校验不一致，未自动登记配置", time.Now()))
 		return
 	}
 	hash := source.ConfigHash
-	if r, ok := known[name]; ok && (r.ConfigHash != hash || r.EnvContent != "") {
+	if r, ok := known[name]; ok && (r.ConfigHash != hash || r.EnvContent != source.EnvContent) {
 		// 用户已在 Hub 侧保存了同名配置：这是不可自动改变的结论，
 		// 并且属于"用户意图"，不该被任何自动流程覆盖。
 		a.persist(ctx, agent, name, store.AutoAdoptState{
@@ -272,7 +272,7 @@ func (a *autoAdopter) adopt(ctx context.Context, agent, name string, known map[s
 		})
 		return
 	}
-	preview, cerr := a.ops.ComposePreview(ctx, agent, envelope.ComposePreviewPayload{Name: name, Content: source.Content})
+	preview, cerr := a.ops.ComposePreview(ctx, agent, envelope.ComposePreviewPayload{Name: name, Content: source.Content, EnvContent: source.EnvContent})
 	if cerr != nil {
 		a.persist(ctx, agent, name, autoAdoptFailureState(prev, has, autoAdoptRetryable(cerr),
 			"项目安全预检未完成，将按退避重试", time.Now()))
@@ -286,11 +286,11 @@ func (a *autoAdopter) adopt(ctx context.Context, agent, name string, known map[s
 		a.persist(ctx, agent, name, autoAdoptFailureState(prev, has, false, reason, time.Now()))
 		return
 	}
-	// 先保存配置权威副本；失败不触发任何容器动作，重试也不覆盖同名记录。
+	// 先保存配置权威副本（含同目录 .env / stack.env）；失败不触发任何容器动作，重试也不覆盖同名记录。
 	rec, ok := known[name]
 	if !ok {
 		now := time.Now().UTC()
-		rec = store.ComposeStack{ID: "stk-" + randomSuffix(), AgentID: agent, Name: name, Content: source.Content, ConfigHash: hash, Version: 1, CreatedAt: now, UpdatedAt: now}
+		rec = store.ComposeStack{ID: "stk-" + randomSuffix(), AgentID: agent, Name: name, Content: source.Content, EnvContent: source.EnvContent, ConfigHash: hash, Version: 1, CreatedAt: now, UpdatedAt: now}
 		if err := a.db.CreateComposeStack(ctx, rec); err != nil {
 			if errors.Is(err, store.ErrConflict) {
 				a.persist(ctx, agent, name, store.AutoAdoptState{
@@ -306,7 +306,7 @@ func (a *autoAdopter) adopt(ctx context.Context, agent, name string, known map[s
 			return
 		}
 	}
-	result, cerr := a.ops.ComposeAdopt(ctx, agent, envelope.ComposeAdoptPayload{Name: name, Content: source.Content, ExpectedContentHash: hash, Confirmation: true})
+	result, cerr := a.ops.ComposeAdopt(ctx, agent, envelope.ComposeAdoptPayload{Name: name, Content: source.Content, EnvContent: source.EnvContent, ExpectedContentHash: hash, Confirmation: true})
 	if cerr != nil || !result.Adopted || result.ConfigHash != hash {
 		a.persist(ctx, agent, name, autoAdoptFailureState(prev, has, true,
 			"配置已登记，但Agent尚未完成接管；不会启动或重建容器，将按退避重试", time.Now()))

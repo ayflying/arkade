@@ -36,6 +36,8 @@ export interface ExternalStackConfigResponse {
   reason?: string
   /** 原始 compose 内容。`readable: false` 时是空串 */
   content?: string
+  /** 同目录关联的环境文件内容（.env 或 Portainer stack.env）；无环境文件时省略 */
+  env_content?: string
   /** 当前磁盘文件的哈希，用于应用/复制预检 */
   config_hash?: string
   /**
@@ -87,6 +89,7 @@ export interface RetryAdoptResponse {
 /** POST /external-stacks/{name}/apply-preview 请求体 */
 export interface ApplyPreviewRequest {
   content: string
+  env_content?: string
 }
 
 /** 应用预检结果。结构对齐已有导入预检，便于复用同一套判断逻辑 */
@@ -100,6 +103,7 @@ export interface ApplyPreviewResponse {
 /** POST /external-stacks/{name}/apply 请求体 */
 export interface ApplyRequest {
   content: string
+  env_content?: string
   /** 来自预检的 config_hash，确保登记的就是预检过的那份内容 */
   expected_content_hash: string
   /** 硬性要求：登记会写入 Hub，必须显式确认 */

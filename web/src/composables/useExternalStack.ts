@@ -38,6 +38,7 @@ export function useExternalStack(options: Options) {
   /* ── 配置（manage 权限） ── */
   const configState = ref<ConfigState>('idle')
   const rawContent = ref('')
+  const rawEnvContent = ref('')
   const configHash = ref('')
   const blockers = ref<string[]>([])
   const draft = ref<ExternalStackDraft | null>(null)
@@ -97,6 +98,7 @@ export function useExternalStack(options: Options) {
       const res = await getExternalStackConfig(id, nm)
       if (seq !== configSeq || id !== options.agentId() || nm !== options.name()) return
       rawContent.value = res.content ?? ''
+      rawEnvContent.value = res.env_content ?? ''
       configHash.value = res.config_hash ?? ''
       blockers.value = res.blockers ?? []
       draft.value = res.draft ?? null
@@ -164,6 +166,7 @@ export function useExternalStack(options: Options) {
     detailError.value = ''
     configState.value = 'idle'
     rawContent.value = ''
+    rawEnvContent.value = ''
     configHash.value = ''
     blockers.value = []
     draft.value = null
@@ -208,6 +211,7 @@ export function useExternalStack(options: Options) {
     loadDetail,
     configState,
     rawContent,
+    rawEnvContent,
     configHash,
     blockers,
     draft,

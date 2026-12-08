@@ -53,7 +53,9 @@ export function useExternalStackConfigActions(props: { agentId: string; stackNam
     preview.value = null
     alreadyManaged.value = false
     try {
-      const pre = await previewExternalApply(targetAgentId, targetName, { content })
+      const envContent = store.rawEnvContent.value
+      const envExtra = envContent !== '' ? { env_content: envContent } : {}
+      const pre = await previewExternalApply(targetAgentId, targetName, { content, ...envExtra })
       if (!alive) return
       preview.value = pre
       if (!pre.can_import) {
@@ -63,6 +65,7 @@ export function useExternalStackConfigActions(props: { agentId: string; stackNam
       if (!(await confirmAction({ title: '确认登记到 Arkade？', content: `将「${targetName}」的当前编辑内容登记到 Hub，不启动、不重启容器。`, positiveText: '确认登记' })) || !alive) return
       const res = await applyExternalStack(targetAgentId, targetName, {
         content,
+        ...envExtra,
         expected_content_hash: pre.config_hash,
         confirmation: true
       })

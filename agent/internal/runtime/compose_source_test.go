@@ -260,3 +260,46 @@ func TestSourceBlockerIsNotRuntimeFailure(t *testing.T) {
 		t.Fatal("blocker 不应匹配故障类别")
 	}
 }
+
+// TestResolveComposeSourceEnvFile 验证 Portainer stack.env 标签、默认 .env 探测与越界拒绝。
+func TestResolveComposeSourceEnvFile(t *testing.T) {
+	// 1. Portainer 2.x 带 environment_file 标签指向同目录 stack.env
+	cWithEnv := composeContainer("hindsight", "/data/compose/15", "/data/compose/15/docker-compose.yml")
+	cWithEnv["Labels"].(map[string]string)[labelComposeEnvFile] = "/data/compose/15/stack.env"
+	e := composeLabelsServer(t, []map[string]any{cWithEnv})
+	wd, cfgRel, envRel, envReq, err := e.resolveComposeSourceSpec(context.Background(), "hindsight")
+	if err != nil {
+		t.Fatalf("带同目录 stack.env 应解析成功: %v", err)
+	}
+	if wd != "/data/compose/15" || cfgRel != "docker-compose.yml" || envRel != "stack.env" || !envReq {
+		t.Fatalf("解析结果不符: wd=%q cfg=%q env=%q req=%v", wd, cfgRel, envRel, envReq)
+	}
+
+	// 2. 不带 environment_file 标签时默认探测 .env（非强制）
+	eNoLabel := composeLabelsServer(t, []map[string]any{
+		composeContainer("demo", "/srv/apps/demo", "/srv/apps/demo/compose.yml"),
+	})
+	_, _, envRel, envReq, err = eNoLabel.resolveComposeSourceSpec(context.Background(), "demo")
+	if err != nil || envRel != ".env" || envReq {
+		t.Fatalf("无标签时应默认非强制探测 .env: env=%q req=%v err=%v", envRel, envReq, err)
+	}
+
+	// 3. environment_file 落在工作目录之外必须返回 typed blocker
+	cOutside := composeContainer("demo", "/srv/apps/demo", "/srv/apps/demo/compose.yml")
+	cOutside["Labels"].(map[string]string)[labelComposeEnvFile] = "/etc/outside.env"
+	eOutside := composeLabelsServer(t, []map[string]any{cOutside})
+	_, _, _, _, err = eOutside.resolveComposeSourceSpec(context.Background(), "demo")
+	var blocked *SourceBlockerError
+	if err == nil || !errors.As(err, &blocked) {
+		t.Fatalf("目录外环境变量文件必须被拒绝为 SourceBlockerError，实际: %v", err)
+	}
+
+	// 4. 多环境变量文件必须返回 typed blocker
+	cMulti := composeContainer("demo", "/srv/apps/demo", "/srv/apps/demo/compose.yml")
+	cMulti["Labels"].(map[string]string)[labelComposeEnvFile] = "/srv/apps/demo/a.env,/srv/apps/demo/b.env"
+	eMulti := composeLabelsServer(t, []map[string]any{cMulti})
+	_, _, _, _, err = eMulti.resolveComposeSourceSpec(context.Background(), "demo")
+	if err == nil || !errors.As(err, &blocked) {
+		t.Fatalf("多环境变量文件必须被拒绝为 SourceBlockerError，实际: %v", err)
+	}
+}

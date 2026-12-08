@@ -273,3 +273,54 @@ func TestComposeSourceUnsupportedEngine(t *testing.T) {
 		t.Fatalf("期望 unsupported，实际 %+v", resp.Error)
 	}
 }
+
+type composeSourceWithEnvFake struct {
+	fakeRuntime
+	content string
+	env     string
+	err     error
+}
+
+func (f *composeSourceWithEnvFake) RunComposeSourceWithEnv(context.Context, string) (runtime.ComposeSourceData, error) {
+	if f.err != nil {
+		return runtime.ComposeSourceData{}, f.err
+	}
+	return runtime.ComposeSourceData{Content: f.content, EnvContent: f.env}, nil
+}
+
+func (f *composeSourceWithEnvFake) RunComposeSourceRawWithEnv(context.Context, string) (runtime.ComposeSourceData, error) {
+	return f.RunComposeSourceWithEnv(context.Background(), "")
+}
+
+// TestComposeSourceWithEnvReturnsEnvAndCoversHash 验证同时读到 compose 与 env 时完整回传并纳入哈希，
+// 且存在阻塞项时非 raw 不泄露 env 内容。
+func TestComposeSourceWithEnvReturnsEnvAndCoversHash(t *testing.T) {
+	const clean = "services:\n  hindsight:\n    image: hindsight:1.1.0\n"
+	const envText = "API_KEY=secret\n"
+	f := &composeSourceWithEnvFake{content: clean, env: envText}
+	resp := runSourceRaw(t, f, "hindsight", false)
+	if resp.Error != nil {
+		t.Fatalf("不应失败: %+v", resp.Error)
+	}
+	var out envelope.ComposeSourceResult
+	if err := envelope.DecodePayload(resp, &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.Content != clean || out.EnvContent != envText {
+		t.Fatalf("应回传完整 compose 与 env: content=%q env=%q", out.Content, out.EnvContent)
+	}
+	if out.ConfigHash == "" {
+		t.Fatal("应返回覆盖 env 的 ConfigHash")
+	}
+
+	// 非法 env 格式在非 raw 模式下必须拦截且不回传敏感 env。
+	badEnv := &composeSourceWithEnvFake{content: clean, env: "NOT_A_KEY_VALUE_LINE\n"}
+	respBad := runSourceRaw(t, badEnv, "hindsight", false)
+	var outBad envelope.ComposeSourceResult
+	if err := envelope.DecodePayload(respBad, &outBad); err != nil {
+		t.Fatal(err)
+	}
+	if len(outBad.Blockers) == 0 || outBad.Content != "" || outBad.EnvContent != "" {
+		t.Fatalf("非法 env 在自动接管模式下应阻塞且不回传内容: %+v", outBad)
+	}
+}

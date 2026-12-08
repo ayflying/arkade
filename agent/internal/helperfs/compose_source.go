@@ -33,17 +33,25 @@ const (
 	SourceResponsePath = ResponsePath
 	// MaxSourceBytes 是单份 compose 文件上限（对齐 ScanImportSafety）。
 	MaxSourceBytes = 1 << 20
+	// MaxEnvBytes 是同目录环境变量文件上限（对齐 compose.ValidateEnvContent）。
+	MaxEnvBytes = 256 * 1024
 )
 
 // SourceRequest 是线上请求。
 type SourceRequest struct {
 	// ConfigFile 是相对于 /source 的路径。
 	ConfigFile string `json:"config_file"`
+	// EnvFile 是相对于 /source 的环境变量文件路径（如 stack.env 或 .env）；为空时不读。
+	EnvFile string `json:"env_file,omitempty"`
+	// EnvRequired 为 true 表示 EnvFile 来自容器显式声明的 environment_file 标签，
+	// 文件缺失时必须报错阻塞，绝不静默丢弃环境变量；为 false 时（默认探测 .env）缺失跳过。
+	EnvRequired bool `json:"env_required,omitempty"`
 }
 
 // SourceResponse 是线上结果。
 type SourceResponse struct {
 	ContentBase64 string `json:"content_base64,omitempty"`
+	EnvBase64     string `json:"env_base64,omitempty"`
 	// Error 是固定中文原因，**不含任何路径**。
 	Error string `json:"error,omitempty"`
 }
@@ -68,39 +76,112 @@ func RunComposeSource() int {
 	return 0
 }
 
-// readSourceFile 在 /source 内安全读取配置。
+// readSourceFile 在 /source 内安全读取配置及可选的环境变量文件。
 func readSourceFile(req SourceRequest) SourceResponse {
-	rel, perr := cleanPath(req.ConfigFile)
-	if perr != nil || rel == "" {
-		return SourceResponse{Error: "配置文件路径不合法"}
-	}
-
 	root, err := os.OpenRoot(SourceRoot)
 	if err != nil {
 		return SourceResponse{Error: "无法打开工作目录"}
 	}
 	defer func() { _ = root.Close() }()
+	return readSourceFilesFromRoot(root, req)
+}
 
+// readSourceFilesFromRoot 在已打开的只读根目录下读取 compose 与可选 env 文件（便于单测直测）。
+func readSourceFilesFromRoot(root *os.Root, req SourceRequest) SourceResponse {
+	rel, perr := cleanPath(req.ConfigFile)
+	if perr != nil || rel == "" {
+		return SourceResponse{Error: "配置文件路径不合法"}
+	}
+
+	data, errText := readBoundedFile(root, rel, MaxSourceBytes, "编排文件", "1MB", sourceErrText)
+	if errText != "" {
+		return SourceResponse{Error: errText}
+	}
+	resp := SourceResponse{ContentBase64: base64.StdEncoding.EncodeToString(data)}
+
+	if req.EnvFile != "" {
+		envRel, eerr := cleanPath(req.EnvFile)
+		if eerr != nil || envRel == "" {
+			return SourceResponse{Error: "环境变量文件路径不合法"}
+		}
+		envData, envErr, missing := readOptionalBoundedFile(root, envRel, MaxEnvBytes)
+		if missing {
+			if req.EnvRequired {
+				return SourceResponse{Error: "环境变量文件不存在"}
+			}
+			return resp
+		}
+		if envErr != "" {
+			return SourceResponse{Error: envErr}
+		}
+		resp.EnvBase64 = base64.StdEncoding.EncodeToString(envData)
+	}
+	return resp
+}
+
+// readBoundedFile 安全读取普通文件并校验上限。
+func readBoundedFile(root *os.Root, rel string, limit int64, label, limitText string, errMapper func(error) string) ([]byte, string) {
 	// 复用 volume 路径的安全打开：逐级 openat(O_NOFOLLOW) + O_NONBLOCK，
 	// 同 fd fstat 保证读的对象就是校验的对象。
 	f, info, oerr := safeOpenFile(root, rel, os.O_RDONLY)
 	if oerr != nil {
-		return SourceResponse{Error: sourceErrText(oerr)}
+		return nil, errMapper(oerr)
 	}
 	defer func() { _ = f.Close() }()
 
-	if info.Size() > MaxSourceBytes {
-		return SourceResponse{Error: "编排文件超过 1MB 上限"}
+	if info.Size() > limit {
+		return nil, label + "超过 " + limitText + " 上限"
 	}
-	// 多读 1 字节判定超限，避免 LimitReader 静默截断成半份 YAML。
-	data, rerr := io.ReadAll(io.LimitReader(f, MaxSourceBytes+1))
+	// 多读 1 字节判定超限，避免 LimitReader 静默截断成半份文件。
+	data, rerr := io.ReadAll(io.LimitReader(f, limit+1))
 	if rerr != nil {
-		return SourceResponse{Error: "读取编排文件失败"}
+		return nil, "读取" + label + "失败"
 	}
-	if len(data) > MaxSourceBytes {
-		return SourceResponse{Error: "编排文件超过 1MB 上限"}
+	if int64(len(data)) > limit {
+		return nil, label + "超过 " + limitText + " 上限"
 	}
-	return SourceResponse{ContentBase64: base64.StdEncoding.EncodeToString(data)}
+	return data, ""
+}
+
+// readOptionalBoundedFile 读取环境变量文件；文件不存在时返回 missing=true 交给调用方按 EnvRequired 判定。
+func readOptionalBoundedFile(root *os.Root, rel string, limit int64) ([]byte, string, bool) {
+	f, info, oerr := safeOpenFile(root, rel, os.O_RDONLY)
+	if oerr != nil {
+		if errors.Is(oerr, os.ErrNotExist) {
+			return nil, "", true
+		}
+		return nil, envSourceErrText(oerr), false
+	}
+	defer func() { _ = f.Close() }()
+
+	if info.Size() > limit {
+		return nil, "环境变量文件超过 256KB 上限", false
+	}
+	data, rerr := io.ReadAll(io.LimitReader(f, limit+1))
+	if rerr != nil {
+		return nil, "读取环境变量文件失败", false
+	}
+	if int64(len(data)) > limit {
+		return nil, "环境变量文件超过 256KB 上限", false
+	}
+	return data, "", false
+}
+
+// envSourceErrText 把环境变量文件打开错误映射成固定中文（不含任何路径）。
+func envSourceErrText(err error) string {
+	switch {
+	case errors.Is(err, ErrSymlink):
+		return "环境变量文件是符号链接，拒绝读取"
+	case errors.Is(err, ErrHardlink):
+		return "环境变量文件存在多个硬链接，拒绝读取"
+	case errors.Is(err, ErrNotRegular):
+		return "环境变量文件不是普通文件，拒绝读取"
+	case errors.Is(err, os.ErrNotExist):
+		return "环境变量文件不存在"
+	case errors.Is(err, os.ErrPermission):
+		return "权限不足，无法读取环境变量文件"
+	}
+	return "读取环境变量文件失败"
 }
 
 // sourceErrText 把内部错误映射成固定中文（不含路径）。

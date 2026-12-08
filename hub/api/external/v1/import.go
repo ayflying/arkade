@@ -42,7 +42,8 @@ type ApplyPreviewReq struct {
 	Name    string `json:"-" in:"path" name:"name"`
 }
 type ApplyPreviewInput struct {
-	Content string `json:"content"`
+	Content    string `json:"content"`
+	EnvContent string `json:"env_content,omitempty"`
 }
 type ApplyPreviewRes struct {
 	CanImport  bool     `json:"can_import"`

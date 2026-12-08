@@ -28,6 +28,7 @@ type ConfigRes struct {
 	Readable   bool                        `json:"readable"`
 	Reason     string                      `json:"reason"`
 	Content    *string                     `json:"content,omitempty"`
+	EnvContent *string                     `json:"env_content,omitempty"`
 	ConfigHash *string                     `json:"config_hash,omitempty"`
 	Blockers   *[]string                   `json:"blockers,omitempty"`
 	Draft      *store.ExternalComposeDraft `json:"draft,omitempty"`

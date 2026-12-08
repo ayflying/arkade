@@ -43,9 +43,12 @@ func (c *Controller) Config(ctx context.Context, req *api.ConfigReq) (*api.Confi
 	out := &api.ConfigRes{Reason: "当前无法读取原始配置；可查看容器和日志，不会把读取失败当成空文件"}
 	source, cerr := c.deps.Ops.ComposeSourceRaw(ctx, req.AgentID, req.Name)
 	if cerr == nil {
-		if source.Name == req.Name && source.ConfigHash == compose.ProjectHash(source.Content, "") && compose.ValidateContent(source.Content) == nil {
+		if source.Name == req.Name && source.ConfigHash == compose.ProjectHash(source.Content, source.EnvContent) && compose.ValidateContent(source.Content) == nil && compose.ValidateEnv(source.EnvContent) == nil {
 			out.Readable, out.Reason = true, ""
 			out.Content, out.ConfigHash, out.Blockers = &source.Content, &source.ConfigHash, &source.Blockers
+			if source.EnvContent != "" {
+				out.EnvContent = &source.EnvContent
+			}
 		} else if len(source.Blockers) > 0 {
 			out.Reason = compose.SafeAutoReason(source.Blockers)
 		}

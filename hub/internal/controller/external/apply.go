@@ -23,7 +23,10 @@ func (c *Controller) ApplyPreview(ctx context.Context, req *api.ApplyPreviewReq)
 	if err := compose.ValidateContent(input.Content); err != nil {
 		return nil, controller.Failure("bad_request", err.Error())
 	}
-	preview, cerr := c.deps.Ops.ComposePreview(ctx, req.AgentID, envelope.ComposePreviewPayload{Name: req.Name, Content: input.Content})
+	if err := compose.ValidateEnv(input.EnvContent); err != nil {
+		return nil, controller.Failure("bad_request", err.Error())
+	}
+	preview, cerr := c.deps.Ops.ComposePreview(ctx, req.AgentID, envelope.ComposePreviewPayload{Name: req.Name, Content: input.Content, EnvContent: input.EnvContent})
 	if cerr != nil {
 		return nil, controller.ConnectionError(cerr)
 	}

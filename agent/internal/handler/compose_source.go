@@ -37,22 +37,31 @@ func newComposeSourceHandler(rt runtime.Runtime) Handler {
 			return nil, badRequestf("%v", nerr)
 		}
 
-		cap, ok := rt.(runtime.ComposeSourceRuntime)
-		if !ok {
-			return nil, envelope.NewError(envelope.CodeUnsupported, "当前引擎不支持读取编排配置来源")
-		}
-		// raw 模式走独立入口：它会允许 helper 读 0600/0700 的配置，
-		// 因此只用于用户显式发起的"查看/编辑"，自动接管永远走非 raw。
-		sourceFn := cap.RunComposeSource
-		if p.Raw {
-			rawCap, rok := rt.(runtime.ComposeSourceRawRuntime)
-			if !rok {
-				return nil, envelope.NewError(envelope.CodeUnsupported, "当前引擎不支持原样读取编排配置")
+		var data runtime.ComposeSourceData
+		var err error
+		if envCap, ok := rt.(runtime.ComposeSourceWithEnvRuntime); ok {
+			if p.Raw {
+				data, err = envCap.RunComposeSourceRawWithEnv(ctx, name)
+			} else {
+				data, err = envCap.RunComposeSourceWithEnv(ctx, name)
 			}
-			sourceFn = rawCap.RunComposeSourceRaw
+		} else {
+			cap, ok := rt.(runtime.ComposeSourceRuntime)
+			if !ok {
+				return nil, envelope.NewError(envelope.CodeUnsupported, "当前引擎不支持读取编排配置来源")
+			}
+			// raw 模式走独立入口：它会允许 helper 读 0600/0700 的配置，
+			// 因此只用于用户显式发起的"查看/编辑"，自动接管永远走非 raw。
+			sourceFn := cap.RunComposeSource
+			if p.Raw {
+				rawCap, rok := rt.(runtime.ComposeSourceRawRuntime)
+				if !rok {
+					return nil, envelope.NewError(envelope.CodeUnsupported, "当前引擎不支持原样读取编排配置")
+				}
+				sourceFn = rawCap.RunComposeSourceRaw
+			}
+			data.Content, err = sourceFn(ctx, name)
 		}
-
-		content, err := sourceFn(ctx, name)
 		if err != nil {
 			// 预期内的"这个项目当前不能接管"必须作为 blocker 如实返回，
 			// 否则 Hub 只能显示"请检查版本/镜像/权限"这种通用提示，
@@ -68,33 +77,39 @@ func newComposeSourceHandler(rt runtime.Runtime) Handler {
 		}
 
 		out := envelope.ComposeSourceResult{Name: name}
-		if content != "" {
-			// 哈希只覆盖 content：本方法不读 .env。
-			hash := compose.HashProject(content, "")
-			blockers := compose.ScanImportSafety(content)
+		if data.Content != "" {
+			// 哈希覆盖 compose 正文与同目录环境变量文件；无 env 时与旧版哈希完全一致。
+			hash := compose.HashProject(data.Content, data.EnvContent)
+			scanBlockers := compose.ScanImportSafety(data.Content)
+			blockers := make([]string, 0, len(scanBlockers)+1)
+			for _, b := range scanBlockers {
+				blockers = append(blockers, b.String())
+			}
+			if data.EnvContent != "" {
+				if verr := compose.ValidateEnvContent(data.EnvContent); verr != nil {
+					blockers = append(blockers, "环境变量内容不合法："+verr.Error())
+				}
+			}
 
 			if p.Raw {
 				// raw：内容**总是**回传（用户要看/改的就是这份原文），
 				// 扫描结果只作为"能不能直接导入"的提示附带返回。
-				// env_file / build 这类写法因此不再挡住查看。
-				out.Content = content
+				out.Content = data.Content
+				out.EnvContent = data.EnvContent
 				out.ConfigHash = hash
-				for _, b := range blockers {
-					out.Blockers = append(out.Blockers, b.String())
-				}
+				out.Blockers = blockers
 				return out, nil
 			}
 
 			if len(blockers) > 0 {
-				// 非 raw（自动接管）：有阻塞时不回传内容。
-				// 这份配置本来就不能自动接管，原文上传只会让敏感内容多存一份。
-				for _, b := range blockers {
-					out.Blockers = append(out.Blockers, b.String())
-				}
+				// 非 raw（自动接管）：有阻塞时不回传内容也不回传 env，
+				// 避免不能自动接管的敏感内容无谓上传。
+				out.Blockers = blockers
 				out.ConfigHash = hash
 				return out, nil
 			}
-			out.Content = content
+			out.Content = data.Content
+			out.EnvContent = data.EnvContent
 			out.ConfigHash = hash
 		}
 		return out, nil
