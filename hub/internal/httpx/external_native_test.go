@@ -34,14 +34,25 @@ func TestExternalNativeStrictJSONAfterInspectAndPathIdentity(t *testing.T) {
 	}
 }
 
-func TestExternalNativeApplyPreviewDoesNotAcceptEnvOrDeploy(t *testing.T) {
+func TestExternalNativeApplyPreviewAcceptsEnvAndRejectsUnknownOrDeploy(t *testing.T) {
 	e := newTestEnv(t)
 	a := externalTestAgent(t, e)
 	cookies := e.loginAsFor(t, a.url, "admin", testPassword)
 	base := a.url + "/api/agents/" + a.id + "/external-stacks/external-test/apply-preview"
-	resp, raw := doHTTP(t, http.MethodPost, base, `{"content":"services: {}","env_content":"PASSWORD=do-not-bind"}`, cookies)
+	// strict JSON 仍必须拒绝未知字段（如 deploy）。
+	resp, raw := doHTTP(t, http.MethodPost, base, `{"content":"services: {}","deploy":true}`, cookies)
 	if resp.StatusCode != http.StatusBadRequest {
-		t.Fatalf("unknown env accepted: %d %s", resp.StatusCode, raw)
+		t.Fatalf("unknown field accepted: %d %s", resp.StatusCode, raw)
+	}
+	// 非法 env_content 必须被拒绝。
+	resp, raw = doHTTP(t, http.MethodPost, base, `{"content":"services: {}","env_content":"INVALID_LINE"}`, cookies)
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("invalid env accepted: %d %s", resp.StatusCode, raw)
+	}
+	// 合法 env_content 应被接受用于预检哈希，但绝不落库也不触发生命周期操作。
+	resp, raw = doHTTP(t, http.MethodPost, base, `{"content":"services: {}","env_content":"API_KEY=demo\n"}`, cookies)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("preview with env: %d %s", resp.StatusCode, raw)
 	}
 	resp, raw = doHTTP(t, http.MethodPost, base, `{"content":"services: {}"}`, cookies)
 	if resp.StatusCode != http.StatusOK {
