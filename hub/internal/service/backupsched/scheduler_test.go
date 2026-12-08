@@ -49,6 +49,39 @@ func TestParseCronAndNext(t *testing.T) {
 	}
 }
 
+func TestNextNAndFormatTimezone(t *testing.T) {
+	shanghai := time.FixedZone("CST", 8*3600)
+	spec, err := ParseCron("30 3 * * *")
+	if err != nil {
+		t.Fatalf("ParseCron 失败: %v", err)
+	}
+	base := time.Date(2026, 12, 8, 2, 0, 0, 0, shanghai)
+	runs := spec.NextN(base, 5)
+	if len(runs) != 5 {
+		t.Fatalf("期望 5 次，实际 %d", len(runs))
+	}
+	for i, ts := range runs {
+		if ts.Location() != shanghai || ts.Hour() != 3 || ts.Minute() != 30 {
+			t.Fatalf("第 %d 次时间异常: %v", i, ts)
+		}
+		if i > 0 && !ts.After(runs[i-1]) {
+			t.Fatalf("时间应严格递增: %v <= %v", ts, runs[i-1])
+		}
+	}
+	if len(spec.NextN(base, 0)) != 0 {
+		t.Fatalf("count=0 应返回空切片")
+	}
+
+	label, offset := FormatTimezone(base)
+	if offset != 8*3600 || label != "CST (UTC+08:00)" {
+		t.Fatalf("FormatTimezone = (%q, %d)，期望 (\"CST (UTC+08:00)\", 28800)", label, offset)
+	}
+	utcLabel, utcOffset := FormatTimezone(time.Date(2026, 12, 8, 2, 0, 0, 0, time.UTC))
+	if utcOffset != 0 || utcLabel != "UTC+00:00" {
+		t.Fatalf("UTC FormatTimezone = (%q, %d)", utcLabel, utcOffset)
+	}
+}
+
 type fakeSchedStore struct {
 	due      []store.ComposeBackupSchedule
 	advanced map[string]int64

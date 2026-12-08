@@ -8,7 +8,7 @@
  *   - 从历史备份安全恢复编排配置与可选数据卷（强制二次确认，恢复数据卷时可选自动停服）；
  *   - 删除过期历史备份。
  */
-import { h, onMounted, ref, watch } from 'vue'
+import { computed, h, onMounted, ref, watch } from 'vue'
 import {
   NAlert,
   NButton,
@@ -18,6 +18,7 @@ import {
   NModal,
   NSpace,
   NTag,
+  NTooltip,
   type DataTableColumns
 } from 'naive-ui'
 import {
@@ -26,8 +27,11 @@ import {
   restoreStackBackup,
   stackBackupDownloadUrl
 } from '@/api/stackBackups'
-import type { StackBackupRecord } from '@/types/stackBackup'
+import type { StackBackupImportResponse, StackBackupRecord } from '@/types/stackBackup'
 import StackBackupScheduleCard from './StackBackupScheduleCard.vue'
+import StackBackupImportModal from './StackBackupImportModal.vue'
+import { useCurrentAgent } from '@/composables/useCurrentAgent'
+import { CAP_COMPOSE_BACKUP_IMPORT, capabilityBlockReason } from '@/utils/agentCapabilities'
 import { formatAbsoluteTime, formatRelativeTime } from '@/utils/formatTime'
 import { formatBytes } from '@/utils/formatSize'
 import { confirmAction } from '@/utils/confirm'
@@ -45,6 +49,19 @@ const loading = ref(false)
 const error = ref('')
 const backups = ref<StackBackupRecord[]>([])
 const busyId = ref('')
+
+const { agent } = useCurrentAgent()
+const importBlockReason = computed(() =>
+  capabilityBlockReason(agent.value, CAP_COMPOSE_BACKUP_IMPORT, '上传备份包')
+)
+const importModalOpen = ref(false)
+
+function handleImported(res: StackBackupImportResponse): void {
+  if (res.restored) {
+    emit('changed')
+  }
+  void load()
+}
 
 // 恢复弹窗状态
 const restoreModalOpen = ref(false)
@@ -237,7 +254,17 @@ watch(() => [props.agentId, props.stackName, props.online], () => { void load() 
       <span class="stack-backups__hint">
         历史备份保存在服务器本机（默认自动保留最近 10 份，可通过 Agent 环境变量 BACKUP_MAX_KEEP 调整）。
       </span>
-      <n-button size="small" :loading="loading" :disabled="!online" @click="load">刷新备份</n-button>
+      <n-space size="small">
+        <n-tooltip :disabled="!importBlockReason">
+          <template #trigger>
+            <n-button size="small" :disabled="!online || importBlockReason !== null" @click="importModalOpen = true">
+              上传备份包
+            </n-button>
+          </template>
+          {{ importBlockReason }}
+        </n-tooltip>
+        <n-button size="small" :loading="loading" :disabled="!online" @click="load">刷新备份</n-button>
+      </n-space>
     </div>
 
     <n-alert v-if="error" type="warning" :bordered="false">{{ error }}</n-alert>
@@ -289,6 +316,13 @@ watch(() => [props.agentId, props.stackName, props.online], () => { void load() 
         </div>
       </div>
     </n-modal>
+    <stack-backup-import-modal
+      v-model:show="importModalOpen"
+      :agent-id="agentId"
+      :stack-name="stackName"
+      :lock-stack-name="true"
+      @restored="handleImported"
+    />
   </div>
 </template>
 

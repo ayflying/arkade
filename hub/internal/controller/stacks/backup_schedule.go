@@ -19,17 +19,73 @@ func (c *Controller) GetBackupSchedule(ctx context.Context, r *api.BackupSchedul
 	if err := c.check(ctx, r.AgentID, r.Name, user.PermView); err != nil {
 		return nil, err
 	}
+	tzLabel, tzOffset := backupsched.FormatTimezone(time.Now())
 	rec, err := c.d.DB.GetComposeBackupSchedule(ctx, r.AgentID, r.Name)
 	if errors.Is(err, store.ErrNotFound) {
 		return &api.BackupScheduleRes{
-			Configured: false,
-			CronExpr:   "0 3 * * *",
+			Configured:          false,
+			CronExpr:            "0 3 * * *",
+			ServerTimezone:      tzLabel,
+			ServerOffsetSeconds: tzOffset,
 		}, nil
 	}
 	if err != nil {
 		return nil, controller.ErrInternal
 	}
-	return backupScheduleView(rec), nil
+	return backupScheduleView(rec, tzLabel, tzOffset), nil
+}
+
+// PreviewBackupSchedule 按 Hub 服务器本地时区校验 Cron 表达式并计算接下来几次执行时间。
+// 与保存接口、后台调度器共用同一套 ParseCron + time.Now() 逻辑，保证「预览时间 == 实际执行时间」。
+func (c *Controller) PreviewBackupSchedule(ctx context.Context, r *api.BackupSchedulePreviewReq) (*api.BackupSchedulePreviewRes, error) {
+	if err := c.check(ctx, r.AgentID, r.Name, user.PermView); err != nil {
+		return nil, err
+	}
+	return buildBackupSchedulePreview(r.CronExpr, r.Count, time.Now()), nil
+}
+
+func buildBackupSchedulePreview(rawExpr string, count int, now time.Time) *api.BackupSchedulePreviewRes {
+	tzLabel, tzOffset := backupsched.FormatTimezone(now)
+	expr := strings.TrimSpace(rawExpr)
+	if count <= 0 {
+		count = 5
+	}
+	if count > 10 {
+		count = 10
+	}
+	spec, err := backupsched.ParseCron(expr)
+	if err != nil {
+		return &api.BackupSchedulePreviewRes{
+			Valid:               false,
+			Error:               err.Error(),
+			CronExpr:            expr,
+			ServerTimezone:      tzLabel,
+			ServerOffsetSeconds: tzOffset,
+			UpcomingRuns:        []int64{},
+		}
+	}
+	times := spec.NextN(now, count)
+	if len(times) == 0 {
+		return &api.BackupSchedulePreviewRes{
+			Valid:               false,
+			Error:               "该计划在未来 4 年内无可执行时间点",
+			CronExpr:            expr,
+			ServerTimezone:      tzLabel,
+			ServerOffsetSeconds: tzOffset,
+			UpcomingRuns:        []int64{},
+		}
+	}
+	upcoming := make([]int64, 0, len(times))
+	for _, ts := range times {
+		upcoming = append(upcoming, ts.Unix())
+	}
+	return &api.BackupSchedulePreviewRes{
+		Valid:               true,
+		CronExpr:            expr,
+		ServerTimezone:      tzLabel,
+		ServerOffsetSeconds: tzOffset,
+		UpcomingRuns:        upcoming,
+	}
 }
 
 // SaveBackupSchedule 新增或更新指定编排的定时备份策略。
@@ -46,7 +102,9 @@ func (c *Controller) SaveBackupSchedule(ctx context.Context, r *api.BackupSchedu
 	if err != nil {
 		return nil, controller.Failure("bad_request", err.Error())
 	}
-	now := time.Now().UTC()
+	// 使用 Hub 服务器本地时区，与 backupsched.Scheduler 保持一致，避免 UTC 与本地时间偏差。
+	now := time.Now()
+	tzLabel, tzOffset := backupsched.FormatTimezone(now)
 	var nextRun int64
 	if in.Enabled {
 		next := spec.Next(now)
@@ -69,9 +127,9 @@ func (c *Controller) SaveBackupSchedule(ctx context.Context, r *api.BackupSchedu
 	}
 	saved, err := c.d.DB.GetComposeBackupSchedule(ctx, r.AgentID, r.Name)
 	if err != nil {
-		return backupScheduleView(rec), nil
+		return backupScheduleView(rec, tzLabel, tzOffset), nil
 	}
-	return backupScheduleView(saved), nil
+	return backupScheduleView(saved, tzLabel, tzOffset), nil
 }
 
 // DeleteBackupSchedule 删除指定编排的定时备份策略。
@@ -85,16 +143,18 @@ func (c *Controller) DeleteBackupSchedule(ctx context.Context, r *api.BackupSche
 	return &api.BackupScheduleDeleteRes{Deleted: true}, nil
 }
 
-func backupScheduleView(rec store.ComposeBackupSchedule) *api.BackupScheduleRes {
+func backupScheduleView(rec store.ComposeBackupSchedule, tzLabel string, tzOffset int) *api.BackupScheduleRes {
 	return &api.BackupScheduleRes{
-		Configured:     true,
-		Enabled:        rec.Enabled,
-		CronExpr:       rec.CronExpr,
-		IncludeVolumes: rec.IncludeVolumes,
-		LastRunAt:      rec.LastRunAt,
-		LastStatus:     rec.LastStatus,
-		LastError:      rec.LastError,
-		NextRunAt:      rec.NextRunAt,
-		UpdatedAt:      rec.UpdatedAt,
+		Configured:          true,
+		Enabled:             rec.Enabled,
+		CronExpr:            rec.CronExpr,
+		IncludeVolumes:      rec.IncludeVolumes,
+		LastRunAt:           rec.LastRunAt,
+		LastStatus:          rec.LastStatus,
+		LastError:           rec.LastError,
+		NextRunAt:           rec.NextRunAt,
+		UpdatedAt:           rec.UpdatedAt,
+		ServerTimezone:      tzLabel,
+		ServerOffsetSeconds: tzOffset,
 	}
 }

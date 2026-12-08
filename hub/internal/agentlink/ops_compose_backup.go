@@ -59,3 +59,55 @@ func (o *Ops) ComposeBackupArchive(ctx context.Context, agentID string, req enve
 	}
 	return out, nil
 }
+
+// ComposeBackupImportInit 初始化向目标 Agent 上传编排备份归档（.tar.gz）的会话。
+func (o *Ops) ComposeBackupImportInit(ctx context.Context, agentID string, req envelope.ComposeBackupImportInitPayload) (envelope.ComposeBackupImportInitResult, *ConnError) {
+	var out envelope.ComposeBackupImportInitResult
+	raw, cerr := o.reg.Call(ctx, agentID, envelope.MethodComposeBackupImportInit, req)
+	if cerr != nil {
+		return out, cerr
+	}
+	if err := decodeInto(raw, &out); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ComposeBackupImportChunk 分片上传编排备份归档字节。
+func (o *Ops) ComposeBackupImportChunk(ctx context.Context, agentID string, req envelope.ComposeBackupImportChunkPayload) (envelope.ComposeBackupImportChunkResult, *ConnError) {
+	var out envelope.ComposeBackupImportChunkResult
+	raw, cerr := o.reg.Call(ctx, agentID, envelope.MethodComposeBackupImportChunk, req)
+	if cerr != nil {
+		return out, cerr
+	}
+	if err := decodeInto(raw, &out); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ComposeBackupImportCommit 提交已上传的备份归档，由 Agent 校验解包并可选立即恢复。
+func (o *Ops) ComposeBackupImportCommit(ctx context.Context, agentID string, req envelope.ComposeBackupImportCommitPayload) (envelope.ComposeBackupImportCommitResult, *ConnError) {
+	var out envelope.ComposeBackupImportCommitResult
+	raw, cerr := o.reg.Call(ctx, agentID, envelope.MethodComposeBackupImportCommit, req)
+	if cerr != nil {
+		return out, cerr
+	}
+	if err := decodeInto(raw, &out); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ComposeBackupImportAbort 中断备份上传并清理 Agent 侧临时文件。
+func (o *Ops) ComposeBackupImportAbort(ctx context.Context, agentID string, req envelope.ComposeBackupImportAbortPayload) (envelope.ComposeBackupImportAbortResult, *ConnError) {
+	var out envelope.ComposeBackupImportAbortResult
+	raw, cerr := o.reg.Call(ctx, agentID, envelope.MethodComposeBackupImportAbort, req)
+	if cerr != nil {
+		return out, cerr
+	}
+	if err := decodeInto(raw, &out); err != nil {
+		return out, err
+	}
+	return out, nil
+}

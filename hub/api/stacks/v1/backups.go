@@ -79,3 +79,30 @@ type BackupDeleteRes struct {
 	BackupID string `json:"backup_id"`
 	Deleted  bool   `json:"deleted"`
 }
+
+// BackupImportReq 上传外部下载的 .tar.gz 编排备份归档并可选立即恢复（含新建已纳管编排与卷恢复）。
+// 请求体为原始 .tar.gz 二进制流，通过 Query 参数传递恢复策略，并附 X-Archive-Size 请求头声明总字节数。
+type BackupImportReq struct {
+	g.Meta            `path:"/api/agents/{agentID}/stacks/{name}/backups/import" method:"post"`
+	AgentID           string `json:"-" in:"path" name:"agentID"`
+	Name              string `json:"-" in:"path" name:"name"`
+	RestoreNow        string `json:"-" in:"query" name:"restore_now"`
+	RestoreVolumes    string `json:"-" in:"query" name:"restore_volumes"`
+	StopBeforeRestore string `json:"-" in:"query" name:"stop_before_restore"`
+	OverwriteExisting string `json:"-" in:"query" name:"overwrite_existing"`
+	Confirmation      string `json:"-" in:"query" name:"confirmation"`
+}
+
+// BackupImportRes 是上传并恢复外部备份归档的响应。
+type BackupImportRes struct {
+	Name            string         `json:"name"`
+	Backup          BackupItemView `json:"backup"`
+	Restored        bool           `json:"restored"`
+	CreatedStack    bool           `json:"created_stack"`
+	HubSynced       bool           `json:"hub_synced"`
+	ConfigHash      string         `json:"config_hash,omitempty"`
+	Version         int64          `json:"version,omitempty"`
+	RestoredFiles   []string       `json:"restored_files"`
+	RestoredVolumes []string       `json:"restored_volumes"`
+	Warnings        []string       `json:"warnings,omitempty"`
+}

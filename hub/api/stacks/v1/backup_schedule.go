@@ -23,6 +23,25 @@ type BackupScheduleDeleteReq struct {
 	Name    string `json:"-" in:"path" name:"name"`
 }
 
+// BackupSchedulePreviewReq 预览指定 Cron 表达式在 Hub 服务器时区下的未来执行时间。
+type BackupSchedulePreviewReq struct {
+	g.Meta   `path:"/api/agents/{agentID}/stacks/{name}/backup-schedule/preview" method:"get"`
+	AgentID  string `json:"-" in:"path" name:"agentID"`
+	Name     string `json:"-" in:"path" name:"name"`
+	CronExpr string `json:"-" in:"query" name:"cron_expr"`
+	Count    int    `json:"-" in:"query" name:"count"`
+}
+
+// BackupSchedulePreviewRes 是定时备份执行时间预览响应。
+type BackupSchedulePreviewRes struct {
+	Valid               bool    `json:"valid"`
+	Error               string  `json:"error,omitempty"`
+	CronExpr            string  `json:"cron_expr"`
+	ServerTimezone      string  `json:"server_timezone"`
+	ServerOffsetSeconds int     `json:"server_offset_seconds"`
+	UpcomingRuns        []int64 `json:"upcoming_runs"`
+}
+
 // BackupScheduleInput 是保存定时备份策略的 JSON 请求体。
 type BackupScheduleInput struct {
 	Enabled        bool   `json:"enabled"`
@@ -32,15 +51,17 @@ type BackupScheduleInput struct {
 
 // BackupScheduleRes 是定时备份策略的视图响应。
 type BackupScheduleRes struct {
-	Configured     bool   `json:"configured"`
-	Enabled        bool   `json:"enabled"`
-	CronExpr       string `json:"cron_expr"`
-	IncludeVolumes bool   `json:"include_volumes"`
-	LastRunAt      int64  `json:"last_run_at"`
-	LastStatus     string `json:"last_status"`
-	LastError      string `json:"last_error,omitempty"`
-	NextRunAt      int64  `json:"next_run_at"`
-	UpdatedAt      int64  `json:"updated_at"`
+	Configured          bool   `json:"configured"`
+	Enabled             bool   `json:"enabled"`
+	CronExpr            string `json:"cron_expr"`
+	IncludeVolumes      bool   `json:"include_volumes"`
+	LastRunAt           int64  `json:"last_run_at"`
+	LastStatus          string `json:"last_status"`
+	LastError           string `json:"last_error,omitempty"`
+	NextRunAt           int64  `json:"next_run_at"`
+	UpdatedAt           int64  `json:"updated_at"`
+	ServerTimezone      string `json:"server_timezone"`
+	ServerOffsetSeconds int    `json:"server_offset_seconds"`
 }
 
 // BackupScheduleDeleteRes 是删除定时备份策略的响应。

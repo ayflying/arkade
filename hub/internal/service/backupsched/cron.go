@@ -127,3 +127,48 @@ func (s *CronSpec) Next(after time.Time) time.Time {
 	}
 	return time.Time{}
 }
+
+// NextN 返回严格晚于 after 的接下来最多 count 次匹配时刻（按 after 所在时区计算）。
+// count 上限由调用方限制，内部额外兜底 <=0 返回空切片、>20 截断到 20，避免无界循环。
+func (s *CronSpec) NextN(after time.Time, count int) []time.Time {
+	if count <= 0 {
+		return nil
+	}
+	if count > 20 {
+		count = 20
+	}
+	out := make([]time.Time, 0, count)
+	cur := after
+	for i := 0; i < count; i++ {
+		next := s.Next(cur)
+		if next.IsZero() {
+			break
+		}
+		out = append(out, next)
+		cur = next
+	}
+	return out
+}
+
+// FormatTimezone 返回 t 所在时区的可读标签与相对 UTC 的偏移秒数（例如 "CST (UTC+08:00)", 28800）。
+// 让前端无论浏览器处于哪个时区，都能准确按 Hub 服务器本地时区展示预计执行时间。
+func FormatTimezone(t time.Time) (string, int) {
+	name, offset := t.Zone()
+	sign := "+"
+	abs := offset
+	if abs < 0 {
+		sign = "-"
+		abs = -abs
+	}
+	hours := abs / 3600
+	mins := (abs % 3600) / 60
+	utcOffset := fmt.Sprintf("UTC%s%02d:%02d", sign, hours, mins)
+	locName := strings.TrimSpace(t.Location().String())
+	if locName != "" && locName != "Local" && locName != name && locName != "UTC" {
+		return fmt.Sprintf("%s (%s)", locName, utcOffset), offset
+	}
+	if name == "" || name == "UTC" {
+		return utcOffset, offset
+	}
+	return fmt.Sprintf("%s (%s)", name, utcOffset), offset
+}

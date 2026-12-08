@@ -82,3 +82,64 @@ type ComposeBackupArchiveChunkResult struct {
 	DataBase64 string `json:"data_base64"`
 	EOF        bool   `json:"eof"`
 }
+
+// ComposeBackupImportInitPayload 是 compose.backup.import.init 的请求载荷。
+type ComposeBackupImportInitPayload struct {
+	Name       string `json:"name"`
+	TotalBytes int64  `json:"total_bytes"`
+}
+
+// ComposeBackupImportInitResult 是 compose.backup.import.init 的应答载荷。
+type ComposeBackupImportInitResult struct {
+	ImportID      string `json:"import_id"`
+	Name          string `json:"name"`
+	TotalBytes    int64  `json:"total_bytes"`
+	MaxChunkBytes int64  `json:"max_chunk_bytes"`
+}
+
+// ComposeBackupImportChunkPayload 是 compose.backup.import.chunk 的分片写入载荷。
+type ComposeBackupImportChunkPayload struct {
+	ImportID   string `json:"import_id"`
+	Offset     int64  `json:"offset"`
+	DataBase64 string `json:"data_base64"`
+}
+
+// ComposeBackupImportChunkResult 是 compose.backup.import.chunk 的应答载荷。
+type ComposeBackupImportChunkResult struct {
+	ImportID      string `json:"import_id"`
+	ReceivedBytes int64  `json:"received_bytes"`
+}
+
+// ComposeBackupImportCommitPayload 是 compose.backup.import.commit 的提交解包/恢复载荷。
+type ComposeBackupImportCommitPayload struct {
+	ImportID          string `json:"import_id"`
+	Name              string `json:"name"`
+	RestoreNow        bool   `json:"restore_now"`
+	RestoreVolumes    bool   `json:"restore_volumes,omitempty"`
+	StopBeforeRestore bool   `json:"stop_before_restore,omitempty"`
+	Confirmation      bool   `json:"confirmation,omitempty"`
+}
+
+// ComposeBackupImportCommitResult 是 compose.backup.import.commit 的应答载荷。
+type ComposeBackupImportCommitResult struct {
+	Name            string              `json:"name"`
+	Backup          ComposeBackupRecord `json:"backup"`
+	Restored        bool                `json:"restored"`
+	ConfigHash      string              `json:"config_hash,omitempty"`
+	Content         string              `json:"content,omitempty"`
+	EnvContent      string              `json:"env_content,omitempty"`
+	RestoredFiles   []string            `json:"restored_files,omitempty"`
+	RestoredVolumes []string            `json:"restored_volumes,omitempty"`
+	Warnings        []string            `json:"warnings,omitempty"`
+}
+
+// ComposeBackupImportAbortPayload 是 compose.backup.import.abort 的清理载荷。
+type ComposeBackupImportAbortPayload struct {
+	ImportID string `json:"import_id"`
+}
+
+// ComposeBackupImportAbortResult 是 compose.backup.import.abort 的应答载荷。
+type ComposeBackupImportAbortResult struct {
+	ImportID string `json:"import_id"`
+	Aborted  bool   `json:"aborted"`
+}

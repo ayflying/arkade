@@ -66,8 +66,9 @@ const (
 	// 与 ActionImageMigrate 的区别：那个是单个镜像的搬运，
 	// 这个是整个编排（含镜像与卷）。两者会在同一次操作里同时出现，
 	// 因此不能共用同一个动作名。
-	ActionStackMigrate       = "stack.migrate"
+	ActionStackMigrate              = "stack.migrate"
 	ActionStackBackupRestore        = "stack.backup_restore"
+	ActionStackBackupImport         = "stack.backup_import"
 	ActionStackBackupDelete         = "stack.backup_delete"
 	ActionStackBackupSchedule       = "stack.backup_schedule"
 	ActionStackBackupScheduleDelete = "stack.backup_schedule_delete"
@@ -185,6 +186,7 @@ var labels = map[string]string{
 	ActionStackCopyConfig:    "复制编排配置",
 	ActionStackMigrate:       "迁移容器编排",
 	ActionStackBackupRestore: "恢复编排备份",
+	ActionStackBackupImport:  "上传恢复编排备份",
 	ActionStackBackupDelete:  "删除编排备份",
 	ActionStackDriftResolve:     "解决编排配置漂移",
 	ActionStackRollback:         "回滚编排配置版本",

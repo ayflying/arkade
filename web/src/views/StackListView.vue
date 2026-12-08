@@ -20,24 +20,32 @@
  */
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { NAlert, NButton, NInput, NTag } from 'naive-ui'
+import { NAlert, NButton, NInput, NSpace, NTag, NTooltip } from 'naive-ui'
 import EmptyState from '@/components/common/EmptyState.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import StackUnifiedTable from '@/components/stack/StackUnifiedTable.vue'
 import StackImportModal from '@/components/stack/StackImportModal.vue'
+import StackBackupImportModal from '@/components/stack/StackBackupImportModal.vue'
 const importShow = ref(false)
 function openImport() { importShow.value = true }
+const backupImportShow = ref(false)
+function openBackupImport() { backupImportShow.value = true }
 import { listStacks } from '@/api/stacks'
 import { useCurrentAgent } from '@/composables/useCurrentAgent'
 import { clampPage } from '@/composables/useLocalPager'
 import { usePolling } from '@/composables/usePolling'
 import type { ExternalStack, StackSummary } from '@/types/stack'
+import type { StackBackupImportResponse } from '@/types/stackBackup'
 import type { StackListRow } from '@/utils/stackListModel'
 import { buildStackRows, computeStats, filterRows } from '@/utils/stackListModel'
+import { CAP_COMPOSE_BACKUP_IMPORT, capabilityBlockReason } from '@/utils/agentCapabilities'
 import { ApiError } from '@/types/api'
 
 const router = useRouter()
-const { agentId, isOnline: storeOnline, displayName } = useCurrentAgent()
+const { agentId, agent, isOnline: storeOnline, displayName } = useCurrentAgent()
+const backupImportBlockReason = computed(() =>
+  capabilityBlockReason(agent.value, CAP_COMPOSE_BACKUP_IMPORT, '从备份包恢复')
+)
 
 const stacks = ref<StackSummary[]>([])
 /** 未纳管项目的详情；离线无数据时为空 */
@@ -178,8 +186,17 @@ function goDetail(name: string): void {
 }
 
 /** 去新建页 */
-function goCreate(): void {  if (agentId.value === null) return
+function goCreate(): void {
+  if (agentId.value === null) return
   void router.push({ name: 'agent-stack-create', params: { id: agentId.value } })
+}
+
+/** 从备份包恢复完成：刷新列表并直接进入恢复好的编排详情页，方便核对并启动容器 */
+function handleBackupRestored(res: StackBackupImportResponse): void {
+  void refresh()
+  if (res.name) {
+    goDetail(res.name)
+  }
 }
 
 /**
@@ -222,6 +239,14 @@ onMounted(() => {
           前端查不到自己在单台服务器上的档位，不能按角色猜。
           没有权限时后端会 403，提示由页面统一处理。
         -->
+        <n-tooltip :disabled="!backupImportBlockReason">
+          <template #trigger>
+            <n-button size="small" :disabled="!isOnline || backupImportBlockReason !== null" @click="openBackupImport">
+              从备份包恢复
+            </n-button>
+          </template>
+          {{ backupImportBlockReason }}
+        </n-tooltip>
         <n-button size="small" @click="openImport">从配置导入</n-button>
         <n-button size="small" type="primary" @click="goCreate">新建编排</n-button>
       </template>
@@ -287,9 +312,14 @@ onMounted(() => {
           <n-button size="small" @click="keyword = ''">清空搜索</n-button>
         </template>
       </empty-state>
-      <empty-state v-else-if="loaded" description="这台服务器上还没有容器编排。新建一个编排来批量管理多个容器。">
+      <empty-state v-else-if="loaded" description="这台服务器上还没有容器编排。新建一个编排，或直接上传备份包一键恢复。">
         <template #extra>
-          <n-button size="small" type="primary" @click="goCreate">新建编排</n-button>
+          <n-space size="small">
+            <n-button size="small" :disabled="!isOnline || backupImportBlockReason !== null" @click="openBackupImport">
+              从备份包恢复
+            </n-button>
+            <n-button size="small" type="primary" @click="goCreate">新建编排</n-button>
+          </n-space>
         </template>
       </empty-state>
       <div v-else class="table-skeleton">
@@ -298,6 +328,12 @@ onMounted(() => {
     </div>
   </div>
   <stack-import-modal v-if="agentId" v-model:show="importShow" :agent-id="agentId" project-name="" @imported="refresh()" />
+  <stack-backup-import-modal
+    v-if="agentId"
+    v-model:show="backupImportShow"
+    :agent-id="agentId"
+    @restored="handleBackupRestored"
+  />
 </template>
 
 <style scoped>

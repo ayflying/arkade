@@ -52,10 +52,42 @@ export interface StackBackupSchedule {
   last_error?: string
   next_run_at: number
   updated_at: number
+  server_timezone?: string
+  server_offset_seconds?: number
+}
+
+export interface StackBackupSchedulePreview {
+  valid: boolean
+  error?: string
+  cron_expr: string
+  server_timezone: string
+  server_offset_seconds: number
+  upcoming_runs: number[]
 }
 
 export interface StackBackupScheduleInput {
   enabled: boolean
   cron_expr: string
   include_volumes: boolean
+}
+
+export interface StackBackupImportOptions {
+  restore_now: boolean
+  restore_volumes: boolean
+  stop_before_restore: boolean
+  overwrite_existing: boolean
+  confirmation: boolean
+}
+
+export interface StackBackupImportResponse {
+  name: string
+  backup: StackBackupRecord
+  restored: boolean
+  created_stack: boolean
+  hub_synced: boolean
+  config_hash?: string
+  version?: number
+  restored_files: string[]
+  restored_volumes: string[]
+  warnings?: string[]
 }
