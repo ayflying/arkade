@@ -44,8 +44,8 @@ func TestExternalNativeApplyPreviewAcceptsEnvAndRejectsUnknownOrDeploy(t *testin
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("unknown field accepted: %d %s", resp.StatusCode, raw)
 	}
-	// 非法 env_content 必须被拒绝。
-	resp, raw = doHTTP(t, http.MethodPost, base, `{"content":"services: {}","env_content":"INVALID_LINE"}`, cookies)
+	// 非法 env_content（含 NUL 空字符）必须被 Hub ValidateEnv 拒绝。
+	resp, raw = doHTTP(t, http.MethodPost, base, `{"content":"services: {}","env_content":"BAD\u0000VAL"}`, cookies)
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("invalid env accepted: %d %s", resp.StatusCode, raw)
 	}
