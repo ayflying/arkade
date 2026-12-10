@@ -12,7 +12,7 @@ const (
 // authority for authorization, validation and execution.
 func Catalog() []Tool {
 	tools := []Tool{
-		catalogTool("list_agents", "列出已登记的服务器及在线状态；使用返回的 ID 定位后续操作。", http.MethodGet, catalogAgents, true, false, nil, nil),
+		catalogTool("list_agents", "列出已登记的服务器名称、显示名及在线状态；使用返回的 ID 定位后续操作。", http.MethodGet, catalogAgents, true, false, nil, nil),
 	}
 	tools = append(tools, catalogStacks()...)
 	tools = append(tools, catalogExternalStacks()...)

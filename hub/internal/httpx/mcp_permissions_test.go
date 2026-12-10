@@ -98,8 +98,8 @@ func TestMCPPersonalKeyFollowsLiveGrants(t *testing.T) {
 		}
 	}
 	failed, text := call("arkade_list_agents", map[string]any{})
-	if failed || !strings.Contains(text, "mcp-allowed") || strings.Contains(text, "mcp-hidden") {
-		t.Fatalf("服务器列表未正确按授权过滤：%t %s", failed, text)
+	if failed || !strings.Contains(text, "mcp-allowed") || !strings.Contains(text, "已授权服务器") || strings.Contains(text, "mcp-hidden") || strings.Contains(text, "未授权服务器") {
+		t.Fatalf("服务器列表未正确按授权过滤或缺少名称字段：%t %s", failed, text)
 	}
 	checkDenied("arkade_list_containers", map[string]any{"agentID": "mcp-hidden"})
 	checkDenied("arkade_get_container_logs", map[string]any{"agentID": "mcp-hidden", "containerID": "example"})

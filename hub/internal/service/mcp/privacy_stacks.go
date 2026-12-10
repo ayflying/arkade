@@ -6,9 +6,11 @@ package mcp
 func stackPublicFields(tool string) []string {
 	switch tool {
 	case "arkade_list_agents":
+		// 放行用户配置的服务器名称与显示名，便于 MCP 客户端直接辨认目标主机；
+		// 仍过滤 direct_address、note、labels 等可能含内网地址或自由备注的字段。
 		return []string{
-			"agents.id", "agents.disabled", "agents.status", "agents.version",
-			"agents.runtime", "agents.runtime_version", "agents.last_seen",
+			"agents.id", "agents.name", "agents.display_name", "agents.disabled",
+			"agents.status", "agents.version", "agents.runtime", "agents.runtime_version", "agents.last_seen",
 		}
 	case "arkade_list_stacks":
 		fields := stackViewFields([]string{"agent_id", "agent_online"}, "stacks")
