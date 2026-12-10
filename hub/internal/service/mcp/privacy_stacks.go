@@ -19,8 +19,11 @@ func stackPublicFields(tool string) []string {
 		return stackViewFields(stackContainerFields(nil), "stack")
 	case "arkade_get_stack_config":
 		return []string{"version", "content"}
+	case "arkade_get_stack_env_keys", "arkade_replace_stack_env":
+		// 仅返回版本号、是否存在 env 及变量名列表，绝不放行任何变量值或原文。
+		return []string{"version", "has_env", "keys.[]"}
 	case "arkade_patch_stack_env":
-		return []string{"version", "changed_keys.[]"}
+		return []string{"version", "changed_keys.[]", "deleted_keys.[]"}
 	case "arkade_list_stack_containers":
 		return stackContainerFields([]string{"agent_id"})
 	case "arkade_create_stack", "arkade_update_stack":

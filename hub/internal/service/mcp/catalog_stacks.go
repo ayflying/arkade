@@ -16,9 +16,14 @@ func catalogStacks() []Tool {
 		catalogTool("list_stacks", "列出指定服务器的已纳管编排和发现的外部 Compose 项目。", http.MethodGet, catalogStackList, true, false, nil, nil, catalogAgentID()),
 		catalogTool("get_stack", "查看已纳管编排的状态、版本、配置哈希及关联容器。", http.MethodGet, catalogStack, true, false, nil, nil, stack()...),
 		catalogTool("get_stack_config", "读取已纳管编排保存的原始 Compose YAML 和版本，不展开变量，不返回 .env。", http.MethodGet, catalogStack+"/config", true, false, nil, nil, stack()...),
-		catalogTool("patch_stack_env", "按键新增或替换 .env 变量，保留未指定项；只保存，不部署。传入当前编排版本，返回新版本和变更键名，不返回值。请勿提交真实凭据。", http.MethodPatch, catalogStack+"/env", false, false, nil, nil, stack(
+		catalogTool("get_stack_env_keys", "查看已纳管编排 .env 中已定义的环境变量名列表与当前版本，只返回变量名，绝不返回实际变量内容。", http.MethodGet, catalogStack+"/env", true, false, nil, nil, stack()...),
+		catalogTool("patch_stack_env", "按键新增、修改或删除已纳管编排的 .env 环境变量，保留未指定项；只保存，不部署。updates 用于新增或修改，deletes 用于删除（二者至少传一项且不能包含同名键）。传入当前编排版本，只返回新版本及变更/删除的键名，绝不返回变量值。", http.MethodPatch, catalogStack+"/env", false, false, nil, nil, stack(
 			catalogInteger("version", "当前编排版本。", true, 1, 0),
-			catalogField{"updates", map[string]any{"type": "object", "minProperties": 1, "maxProperties": 128, "propertyNames": map[string]any{"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"}, "additionalProperties": map[string]any{"type": "string"}}, true})...),
+			catalogField{"updates", map[string]any{"type": "object", "description": "要新增或修改的环境变量键值对（最多 128 项）。", "minProperties": 1, "maxProperties": 128, "propertyNames": map[string]any{"pattern": "^[A-Za-z_][A-Za-z0-9_]*$"}, "additionalProperties": map[string]any{"type": "string"}}, false},
+			catalogField{"deletes", map[string]any{"type": "array", "description": "要删除的环境变量名列表（最多 128 项）。", "minItems": 1, "maxItems": 128, "items": map[string]any{"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"}}, false})...),
+		catalogTool("replace_stack_env", "直接替换已纳管编排的整个 .env 环境变量正文（传空字符串可清空 .env），不动 Compose YAML；只保存，不部署。传入当前编排版本，返回新版本和替换后的变量名列表，绝不返回变量值。", http.MethodPut, catalogStack+"/env", false, true, nil, nil, stack(
+			catalogInteger("version", "当前编排版本。", true, 1, 0),
+			catalogString("env_content", "完整的 .env 文件正文，最多 1 MiB；空字符串表示清空 .env。", true, 0, 1<<20))...),
 		catalogTool("list_stack_containers", "列出当前编排的服务容器状态。", http.MethodGet, catalogStack+"/ps", true, false, nil, nil, stack()...),
 		catalogTool("create_stack", "创建编排并立即尝试部署；可能拉取镜像、创建容器、挂载卷和暴露端口。检查 sync_ok；Hub 保存成功不代表部署成功。", http.MethodPost, catalogStackList, false, false, nil, nil,
 			catalogAgentID(), catalogStackName("name"), catalogComposeContent(), catalogEnvContent("可选的 .env 文件正文，最多 1 MiB。")),

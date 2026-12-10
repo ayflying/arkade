@@ -27,6 +27,9 @@ func TestMCPPrivacyResponses(t *testing.T) {
 		failed            bool
 	}{
 		{"arkade_get_stack_config", `{"version":9007199254740993,"content":"services: {} # ${TAG}","env_content":"PRIVATE"}`, `{"content":"services: {} # ${TAG}","version":9007199254740993}`, 200, false},
+		{"arkade_get_stack_env_keys", `{"version":3,"has_env":true,"keys":["API_KEY","TZ"],"env_content":"PRIVATE","values":{"API_KEY":"PRIVATE"}}`, `{"has_env":true,"keys":["API_KEY","TZ"],"version":3}`, 200, false},
+		{"arkade_patch_stack_env", `{"version":4,"changed_keys":["TZ"],"deleted_keys":["OLD"],"env_content":"PRIVATE","values":{"TZ":"PRIVATE"}}`, `{"changed_keys":["TZ"],"deleted_keys":["OLD"],"version":4}`, 200, false},
+		{"arkade_replace_stack_env", `{"version":5,"has_env":true,"keys":["NEW_KEY"],"env_content":"PRIVATE"}`, `{"has_env":true,"keys":["NEW_KEY"],"version":5}`, 200, false},
 		{"arkade_get_external_stack_config", `{"readable":true,"config_hash":"0123456789abcdef","content":"PRIVATE","draft":{"version":1,"content":"PRIVATE"}}`, `{"config_hash":"0123456789abcdef","draft":{"version":1},"readable":true}`, 200, false},
 		{"arkade_save_external_stack_draft", `{"draft":{"version":2,"content":"PRIVATE"}}`, `{"draft":{"version":2}}`, 200, false},
 		{"arkade_update_stack", `{"sync_ok":false,"sync_hint":"PRIVATE","stack":{"name":"demo","version":2,"env_content":"PRIVATE"}}`, `{"stack":{"name":"demo","version":2},"sync_ok":false}`, 200, true},

@@ -107,6 +107,18 @@ func TestMCPPersonalKeyFollowsLiveGrants(t *testing.T) {
 	if failed, text := call("arkade_get_container_logs", logs); failed || text != `{"lines":["service startup failed"],"truncated":false}` {
 		t.Fatalf("查看权限应能读取容器日志：%t %s", failed, text)
 	}
+	if err := e.db.CreateComposeStack(ctx, store.ComposeStack{
+		ID: "mcp-perm-env", AgentID: "mcp-allowed", Name: "perm-env", Version: 1,
+		Content: "services: {}", EnvContent: "SECRET_TOKEN=perm-secret-value\nMODE=prod\n",
+		ConfigHash: "0123456789abcdef",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if failed, text := call("arkade_get_stack_env_keys", map[string]any{"agentID": "mcp-allowed", "name": "perm-env"}); failed || !strings.Contains(text, `"SECRET_TOKEN"`) || !strings.Contains(text, `"MODE"`) || strings.Contains(text, "perm-secret-value") || strings.Contains(text, "prod") {
+		t.Fatalf("查看权限应能读取 env 键名且不泄露值：%t %s", failed, text)
+	}
+	checkDenied("arkade_patch_stack_env", map[string]any{"agentID": "mcp-allowed", "name": "perm-env", "version": 1, "deletes": []string{"MODE"}})
+	checkDenied("arkade_replace_stack_env", map[string]any{"agentID": "mcp-allowed", "name": "perm-env", "version": 1, "env_content": ""})
 	checkDenied("arkade_delete_container", map[string]any{"agentID": "mcp-allowed", "containerID": "example"})
 	execArgs := map[string]any{"agentID": "mcp-allowed", "containerID": "example", "command": []string{"echo", "exec audit fixture"}, "user": "1000", "workdir": "/tmp", "timeout_sec": 7}
 	checkDenied("arkade_exec_container", execArgs)
