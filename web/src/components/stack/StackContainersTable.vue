@@ -4,7 +4,7 @@ import { computed, h } from 'vue'
 import type { VNode } from 'vue'
 import { RouterLink } from 'vue-router'
 import { containerNetworkView, networkAddressText } from './stackDetailModel'
-import { NDataTable, NEmpty } from 'naive-ui'
+import { NDataTable, NEllipsis, NEmpty } from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
 import ContainerPortCell from '@/components/container/ContainerPortCell.vue'
 import ContainerStateTag from '@/components/container/ContainerStateTag.vue'
@@ -26,6 +26,9 @@ const props = defineProps<Props>()
  *
  * `host` / `none` 这两种不是「地址未知」，而是**这个容器根本没有容器 IP**，
  * 必须用文字说清楚；显示成「—」会让用户以为读取失败去翻日志。
+ *
+ * 多网络场景下每条记录独占一行，每行各自包裹 NEllipsis：
+ * 避免把多行 <div> 整体塞进列级单行 ellipsis 后无法逐行省略与悬停展示全文。
  */
 function renderNetworkCell(row: Container, field: 'name' | 'address'): string | VNode {
   const view = containerNetworkView(row)
@@ -34,9 +37,18 @@ function renderNetworkCell(row: Container, field: 'name' | 'address'): string | 
   // 一个容器可能加入多个网络：每个网络一行，顺序与 docker 返回一致
   return h(
     'div',
+    { class: 'ext-containers__net-list' },
     view.entries.map((entry) => {
       const text = field === 'name' ? entry.name || '—' : networkAddressText(entry) || '—'
-      return h('div', { class: 'arkade-cell-mono' }, text)
+      return h(
+        'div',
+        { class: 'ext-containers__net-item' },
+        h(
+          NEllipsis,
+          { tooltip: true },
+          { default: () => h('span', { class: 'arkade-cell-mono' }, text) }
+        )
+      )
     })
   )
 }
@@ -45,7 +57,9 @@ const columns = computed<DataTableColumns<Container>>(() => [
   {
     title: '名称',
     key: 'name',
-    minWidth: 180,
+    // 固定列宽并开启单行省略+悬停全文，避免长容器名冲出单元格与右侧镜像列重叠
+    width: 220,
+    ellipsis: { tooltip: true },
     // 名称可点击进详情；缺失时退回显示 ID，总比一格空白有用
     render: (row) =>
       h(
@@ -59,7 +73,7 @@ const columns = computed<DataTableColumns<Container>>(() => [
   {
     title: '镜像',
     key: 'image',
-    minWidth: 180,
+    width: 240,
     ellipsis: { tooltip: true },
     render: (row) => h('span', { class: 'arkade-cell-mono' }, row.image !== '' ? row.image : '—')
   },
@@ -79,21 +93,19 @@ const columns = computed<DataTableColumns<Container>>(() => [
      */
     title: '网络',
     key: 'networks',
-    minWidth: 200,
-    ellipsis: { tooltip: true },
+    width: 190,
     render: (row) => renderNetworkCell(row, 'name')
   },
   {
     title: '容器 IP',
     key: 'containerIp',
-    minWidth: 170,
-    ellipsis: { tooltip: true },
+    width: 160,
     render: (row) => renderNetworkCell(row, 'address')
   },
   {
     title: '端口',
     key: 'ports',
-    minWidth: 200,
+    minWidth: 180,
     /*
      * 复用与主容器列表同一个单元格：外部项目的容器也是容器，
      * 端口该不该给链接、通配地址怎么替换，规则必须完全一致。
@@ -109,7 +121,7 @@ const columns = computed<DataTableColumns<Container>>(() => [
   {
     title: '创建时间',
     key: 'created',
-    width: 130,
+    width: 120,
     // 相对时间更直观，绝对时间放 title 里便于排查
     render: (row) =>
       row.created > 0
@@ -138,7 +150,7 @@ const columns = computed<DataTableColumns<Container>>(() => [
     :single-line="false"
     size="medium"
     :row-key="(row: Container) => row.id"
-    :scroll-x="1100"
+    :scroll-x="1220"
   />
 </template>
 
@@ -149,6 +161,20 @@ const columns = computed<DataTableColumns<Container>>(() => [
 
 .ext-containers__muted {
   color: var(--arkade-text-tertiary);
+}
+
+.ext-containers__net-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.ext-containers__net-item {
+  min-width: 0;
+  max-width: 100%;
+  line-height: 1.4;
 }
 
 .ext-containers__ports {

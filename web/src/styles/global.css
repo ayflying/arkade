@@ -268,7 +268,7 @@ body {
 
 .arkade-cell-mono {
   display: inline-block;
-  max-width: 340px;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -294,7 +294,7 @@ body {
  */
 .arkade-cell-name {
   display: inline-block;
-  max-width: 340px;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -302,6 +302,37 @@ body {
   font-family: var(--arkade-mono-font);
   font-size: 14px;
   font-weight: 500;
+}
+
+/*
+ * 放在 Naive UI <n-ellipsis>（表格列 ellipsis: { tooltip: true }）内部的主名称与技术标识：
+ * 外层 .n-ellipsis 已负责 max-width: 100%、overflow: hidden、text-overflow: ellipsis
+ * 及悬停提示的溢出判定（对比内部 inline 元素与外层容器的渲染宽度）。
+ * 若内层继续保持 inline-block + overflow: hidden，窄列会直接硬裁尾巴不出省略号，
+ * 或被内层截断导致外层测不到溢出而不弹出悬停提示；退回普通 inline 后由外层统一截断。
+ */
+.n-ellipsis .arkade-cell-name,
+.n-ellipsis .arkade-cell-mono {
+  display: inline;
+  max-width: none;
+  overflow: visible;
+  text-overflow: clip;
+}
+
+/*
+ * Naive UI <n-ellipsis tooltip> 的悬停气泡会复用单元格节点。
+ * 深色气泡内需继承气泡文字色并允许完整折行，避免暗灰/蓝色文字看不清或再次被截断。
+ */
+.n-tooltip .arkade-cell-name,
+.n-tooltip .arkade-cell-mono,
+.n-tooltip .arkade-link {
+  display: inline;
+  max-width: none;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  word-break: break-all;
+  color: inherit;
 }
 
 .arkade-cell-muted {

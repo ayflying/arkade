@@ -142,6 +142,53 @@ check(
   '15px 是这轮被统一掉的旧值，出现就是又漂了'
 )
 
+/* ───────── 单元格固定宽度与省略悬停不重叠 ───────── */
+
+check(
+  '.arkade-cell-name 宽度受容器约束（不硬编码 340px 导致窄列溢出）',
+  /max-width:\s*100%/.test(nameBlock),
+  'max-width 写死像素会在窄列冲出单元格与右侧列文字重叠'
+)
+check(
+  '.arkade-cell-mono 宽度受容器约束（不硬编码 340px 导致窄列溢出）',
+  /max-width:\s*100%/.test(monoBlock),
+  'max-width 写死像素会在窄列硬裁或冲出单元格'
+)
+check(
+  'Naive UI .n-ellipsis 内的单元格类退回 inline 以显示省略号并触发悬停提示',
+  /\.n-ellipsis\s+\.arkade-cell-name[\s\S]*?display:\s*inline/.test(globalCss) &&
+    /\.n-tooltip\s+\.arkade-cell-name[\s\S]*?white-space:\s*normal/.test(globalCss),
+  '缺少 .n-ellipsis / .n-tooltip 协作规则时，长名称与镜像会硬裁尾巴或在提示里被截断'
+)
+check(
+  '编排详情容器表: 名称列设固定宽度且开启省略悬停',
+  /\bwidth:\s*\d+/.test(stackContainersName) && /ellipsis:\s*\{\s*tooltip:\s*true\s*\}/.test(stackContainersName),
+  '名称列未设固定宽度或未开 ellipsis tooltip，长容器名会与镜像列文字重叠'
+)
+const stackContainersImageOnly = stripComments(
+  stackContainers.slice(
+    stackContainers.indexOf("title: '镜像'"),
+    stackContainers.indexOf("title: '状态'")
+  )
+)
+check(
+  '编排详情容器表: 镜像列设固定宽度且开启省略悬停',
+  /\bwidth:\s*\d+/.test(stackContainersImageOnly) && /ellipsis:\s*\{\s*tooltip:\s*true\s*\}/.test(stackContainersImageOnly),
+  '镜像列应设固定宽度并开启 ellipsis tooltip'
+)
+const stackContainersNetworkAndIp = stripComments(
+  stackContainers.slice(
+    stackContainers.indexOf("title: '网络'"),
+    stackContainers.indexOf("title: '端口'")
+  )
+)
+check(
+  '编排详情容器表: 网络与容器 IP 列设固定宽度并逐行省略悬停',
+  (stackContainersNetworkAndIp.match(/\bwidth:\s*\d+/g) ?? []).length >= 2 &&
+    /NEllipsis/.test(stackContainers),
+  '网络与容器 IP 列应设固定宽度并逐行使用 NEllipsis 展示悬停全文'
+)
+
 /* ───────── 结果 ───────── */
 
 if (failures.length > 0) {
