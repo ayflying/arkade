@@ -31,6 +31,7 @@ export type IconName =
   | 'check' // 启用/成功
   | 'sun' // 浅色主题
   | 'moon' // 深色主题
+  | 'settings' // 设置/管理入口
 
 /** 全部图标名的运行时列表，便于测试或调试时校验完整性 */
 export const ICON_NAMES: readonly IconName[] = [
@@ -56,5 +57,6 @@ export const ICON_NAMES: readonly IconName[] = [
   'ban',
   'check',
   'sun',
-  'moon'
+  'moon',
+  'settings'
 ]

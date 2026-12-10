@@ -67,15 +67,17 @@ func rate(previous, current counterPair) (a, b uint64, ok bool) {
 // Collector holds the previous CPU counters. Reuse one instance across sampling
 // intervals, and do not copy it after use. The zero value produces no samples.
 type Collector struct {
-	mu          sync.Mutex
-	previousCPU *cpuTimes
-	previousNet *counterPair
-	previousIO  *counterPair
-	readCPU     func() *cpuTimes
-	readMemory  func() *envelope.ResourceUsage
-	readDisk    func() *envelope.DiskUsage
-	readNet     func(at time.Time) *counterPair
-	readDiskIO  func(at time.Time) *counterPair
+	mu           sync.Mutex
+	previousCPU  *cpuTimes
+	previousNet  *counterPair
+	previousIO   *counterPair
+	readCPU      func() *cpuTimes
+	readCPUCores func() *int
+	readLoadAvg  func() *[3]float64
+	readMemory   func() *envelope.ResourceUsage
+	readDisk     func() *envelope.DiskUsage
+	readNet      func(at time.Time) *counterPair
+	readDiskIO   func(at time.Time) *counterPair
 }
 
 // NewCollector builds a collector for the current OS. Disk capacity reporting
@@ -102,6 +104,12 @@ func (c *Collector) Sample() *envelope.HostMetrics {
 		}
 		c.previousCPU = current
 	}
+	if c.readCPUCores != nil {
+		sample.CPUCores = c.readCPUCores()
+	}
+	if c.readLoadAvg != nil {
+		sample.LoadAvg = c.readLoadAvg()
+	}
 	if c.readMemory != nil {
 		sample.Memory = c.readMemory()
 	}
@@ -126,7 +134,8 @@ func (c *Collector) Sample() *envelope.HostMetrics {
 		}
 		c.previousIO = current
 	}
-	if sample.CPUPercent == nil && sample.Memory == nil && sample.Disk == nil &&
+	if sample.CPUPercent == nil && sample.CPUCores == nil && sample.LoadAvg == nil &&
+		sample.Memory == nil && sample.Disk == nil &&
 		sample.Network == nil && sample.DiskIO == nil {
 		return nil
 	}

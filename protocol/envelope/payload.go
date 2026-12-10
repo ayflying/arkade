@@ -52,6 +52,8 @@ type HeartbeatPayload struct {
 // HostMetrics 是主机资源样本；未取得某项样本时省略该项，而不是发送 0。
 type HostMetrics struct {
 	CPUPercent *float64       `json:"cpu_percent,omitempty"` // 0–100，两个采样点之间的 CPU 忙碌比例
+	CPUCores   *int           `json:"cpu_cores,omitempty"`   // 逻辑 CPU 核数（从 /proc/stat 解析）
+	LoadAvg    *[3]float64    `json:"load_avg,omitempty"`    // 1 / 5 / 15 分钟系统平均负载（从 /proc/loadavg 解析）
 	Memory     *ResourceUsage `json:"memory,omitempty"`      // 使用量按 MemTotal - MemAvailable 计算
 	Disk       *DiskUsage     `json:"disk,omitempty"`        // 需要显式挂载或原生开关才有值
 	Network    *NetworkUsage  `json:"network,omitempty"`     // 两个采样点之间的收发速率

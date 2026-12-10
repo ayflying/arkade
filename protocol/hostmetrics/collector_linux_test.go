@@ -193,3 +193,21 @@ func TestCollectorOmitsMissingRates(t *testing.T) {
 		t.Fatalf("unsampled fields must stay nil: %+v", got)
 	}
 }
+
+func TestCPUCoresAndLoadAvgParsing(t *testing.T) {
+	stat := "cpu  10 0 10 100 0 0 0 0 0 0\ncpu0 1 0 1 10 0 0 0 0 0 0\ncpu1 2 0 2 20 0 0 0 0 0 0\ncpu2 3 0 3 30 0 0 0 0 0 0\ncpu3 4 0 4 40 0 0 0 0 0 0\nintr 123\n"
+	if got := parseCPUCores(strings.NewReader(stat)); got == nil || *got != 4 {
+		t.Fatalf("cpu cores = %v, want 4", got)
+	}
+	if got := parseCPUCores(strings.NewReader("cpu  10 0 10 100 0 0 0 0 0 0\nintr 123\n")); got != nil {
+		t.Fatalf("aggregate-only stat must not fabricate cores: %v", *got)
+	}
+	if got := parseLoadAvg(strings.NewReader("0.09 0.18 0.27 1/234 5678\n")); got == nil || *got != [3]float64{0.09, 0.18, 0.27} {
+		t.Fatalf("loadavg = %v", got)
+	}
+	for _, bad := range []string{"", "0.1 0.2\n", "-0.1 0.2 0.3\n", "NaN 0.2 0.3\n", "Inf 0.2 0.3\n"} {
+		if got := parseLoadAvg(strings.NewReader(bad)); got != nil {
+			t.Errorf("invalid loadavg accepted: %q -> %v", bad, *got)
+		}
+	}
+}

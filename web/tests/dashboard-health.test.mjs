@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { getAgentHealth, sampleExpiresAt } from '../src/utils/dashboardHealth.ts'
+import { formatHostSubtitle, getAgentHealth, sampleExpiresAt, usageBarTone } from '../src/utils/dashboardHealth.ts'
 
 const now = 1_800_000_000_000
 const current = {
@@ -102,6 +102,40 @@ test('dashboard owns exactly one server list reader and has no single-server res
   assert.equal([...page.matchAll(/await listAgents\(/g)].length, 1)
   assert.match(page, /usePolling\(refresh,/)
   assert.match(page, /aria-labelledby="fleet-heading"/)
+  assert.match(page, /<server-health-card\b/)
   assert.doesNotMatch(page, /单台服务器资源|<n-select\b|<stat-card\b|loadAgentOverview|selectedAgentId/)
   assert.match(sync, /route\.name !== 'overview'/)
+})
+
+test('cpu_cores, load_avg, usageBarTone and host subtitle handle valid and legacy payloads', () => {
+  const full = row({
+    ...current,
+    host_metrics: { ...current.host_metrics, cpu_cores: 8, load_avg: [0.23, 0.3, 0.29] }
+  })
+  assert.equal(full.sample.cpuCores, 8)
+  assert.deepEqual(full.sample.loadAvg, [0.23, 0.3, 0.29])
+
+  const bad = row({
+    ...current,
+    host_metrics: { cpu_percent: 12, cpu_cores: 0, load_avg: [-1, 0.2, 0.3] }
+  })
+  assert.equal(bad.sample.cpuCores, undefined)
+  assert.equal(bad.sample.loadAvg, undefined)
+
+  assert.equal(usageBarTone(17), 'success')
+  assert.equal(usageBarTone(70), 'warning')
+  assert.equal(usageBarTone(90), 'danger')
+
+  assert.equal(
+    formatHostSubtitle({ id: 'a1', name: 'node1', display_name: '公共服务器', direct_address: 'http://192.168.50.243/', runtime: 'docker', runtime_version: '29.0' }),
+    '192.168.50.243'
+  )
+  assert.equal(
+    formatHostSubtitle({ id: 'a2', name: 'sonow-common', display_name: '公共服务器', runtime: 'docker', runtime_version: '29.0' }),
+    'sonow-common'
+  )
+  assert.equal(
+    formatHostSubtitle({ id: 'a3', name: 'local', display_name: 'local', runtime: 'docker', runtime_version: '28.5.2' }),
+    'docker 28.5.2'
+  )
 })

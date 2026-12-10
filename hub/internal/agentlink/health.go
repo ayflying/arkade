@@ -1,6 +1,7 @@
 package agentlink
 
 import (
+	"math"
 	"sync/atomic"
 	"time"
 
@@ -38,8 +39,23 @@ func validHostMetrics(metrics *envelope.HostMetrics) *envelope.HostMetrics {
 		return nil
 	}
 	var out envelope.HostMetrics
-	if cpu := metrics.CPUPercent; cpu != nil && *cpu >= 0 && *cpu <= 100 {
+	if cpu := metrics.CPUPercent; cpu != nil && !math.IsNaN(*cpu) && !math.IsInf(*cpu, 0) && *cpu >= 0 && *cpu <= 100 {
 		out.CPUPercent = cpu
+	}
+	if cores := metrics.CPUCores; cores != nil && *cores > 0 && *cores <= 4096 {
+		out.CPUCores = cores
+	}
+	if load := metrics.LoadAvg; load != nil {
+		valid := true
+		for _, v := range *load {
+			if math.IsNaN(v) || math.IsInf(v, 0) || v < 0 {
+				valid = false
+				break
+			}
+		}
+		if valid {
+			out.LoadAvg = load
+		}
 	}
 	if m := metrics.Memory; m != nil && m.TotalBytes > 0 && m.UsedBytes <= m.TotalBytes {
 		out.Memory = m
@@ -56,7 +72,8 @@ func validHostMetrics(metrics *envelope.HostMetrics) *envelope.HostMetrics {
 	if io := metrics.DiskIO; io != nil {
 		out.DiskIO = io
 	}
-	if out.CPUPercent == nil && out.Memory == nil && out.Disk == nil && out.Network == nil && out.DiskIO == nil {
+	if out.CPUPercent == nil && out.CPUCores == nil && out.LoadAvg == nil &&
+		out.Memory == nil && out.Disk == nil && out.Network == nil && out.DiskIO == nil {
 		return nil
 	}
 	return &out

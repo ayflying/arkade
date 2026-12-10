@@ -23,6 +23,22 @@ func newCollector(nativeDisk bool) *Collector {
 			defer f.Close()
 			return parseCPU(f)
 		},
+		readCPUCores: func() *int {
+			f := openProcFile("/proc/stat")
+			if f == nil {
+				return nil
+			}
+			defer f.Close()
+			return parseCPUCores(f)
+		},
+		readLoadAvg: func() *[3]float64 {
+			f := openProcFile("/proc/loadavg")
+			if f == nil {
+				return nil
+			}
+			defer f.Close()
+			return parseLoadAvg(f)
+		},
 		readMemory: func() *envelope.ResourceUsage {
 			f := openProcFile("/proc/meminfo")
 			if f == nil {
@@ -88,6 +104,55 @@ func parseCPU(r io.Reader) *cpuTimes {
 		times[i] = value
 	}
 	return &times
+}
+
+// parseCPUCores 统计 /proc/stat 中形如 cpu0、cpu1 的逻辑核心行数量。
+// 使用 /proc/stat 而不是 runtime.NumCPU，以便容器未设 cpuset 限制时与宿主统计口径一致，
+// 且继续走 openProcFile 的 PROC_SUPER_MAGIC 校验。
+func parseCPUCores(r io.Reader) *int {
+	s := bufio.NewScanner(r)
+	cores := 0
+	for s.Scan() {
+		line := s.Text()
+		if !strings.HasPrefix(line, "cpu") {
+			if cores > 0 {
+				break
+			}
+			continue
+		}
+		f := strings.Fields(line)
+		if len(f) == 0 || f[0] == "cpu" {
+			continue
+		}
+		if _, err := strconv.Atoi(strings.TrimPrefix(f[0], "cpu")); err == nil {
+			cores++
+		}
+	}
+	if s.Err() != nil || cores <= 0 {
+		return nil
+	}
+	return &cores
+}
+
+// parseLoadAvg 解析 /proc/loadavg 的前 3 个浮点数（1 / 5 / 15 分钟平均负载）。
+func parseLoadAvg(r io.Reader) *[3]float64 {
+	s := bufio.NewScanner(r)
+	if !s.Scan() {
+		return nil
+	}
+	f := strings.Fields(s.Text())
+	if len(f) < 3 {
+		return nil
+	}
+	var avg [3]float64
+	for i := range avg {
+		v, err := strconv.ParseFloat(f[i], 64)
+		if err != nil || math.IsNaN(v) || math.IsInf(v, 0) || v < 0 {
+			return nil
+		}
+		avg[i] = v
+	}
+	return &avg
 }
 
 func parseMemory(r io.Reader) *envelope.ResourceUsage {

@@ -47,6 +47,44 @@ function validDiskIO(io: HostDiskIOUsage | undefined) {
   return { read, write }
 }
 
+function validCPUCores(cores: number | undefined): number | undefined {
+  return typeof cores === 'number' && Number.isInteger(cores) && cores > 0 && cores <= 4096 ? cores : undefined
+}
+
+function validLoadAvg(load: [number, number, number] | undefined): [number, number, number] | undefined {
+  if (!Array.isArray(load) || load.length !== 3) return
+  for (const v of load) {
+    if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) return
+  }
+  return [load[0], load[1], load[2]]
+}
+
+/** 按资源占比划分进度条语义色：正常绿、偏高橙、高危红。 */
+export function usageBarTone(percent: number): 'success' | 'warning' | 'danger' {
+  if (percent >= 90) return 'danger'
+  if (percent >= 70) return 'warning'
+  return 'success'
+}
+
+/**
+ * 服务器卡片副标题：优先展示精简后的直连地址（去掉协议与末尾斜杠，形如 `192.168.50.140`），
+ * 未配置时回退到原始节点名或运行时版本，避免留空。
+ */
+export function formatHostSubtitle(agent: Pick<Agent, 'id' | 'name' | 'display_name' | 'direct_address' | 'runtime' | 'runtime_version'>): string {
+  const rawAddr = agent.direct_address?.trim()
+  if (rawAddr) {
+    return rawAddr.replace(/^https?:\/\//i, '').replace(/\/+$/, '')
+  }
+  const display = agent.display_name?.trim()
+  if (display && agent.name && display !== agent.name) {
+    return agent.name
+  }
+  if (agent.runtime && agent.runtime !== 'none') {
+    return agent.runtime_version ? `${agent.runtime} ${agent.runtime_version}` : agent.runtime
+  }
+  return agent.name || agent.id
+}
+
 export function sampleExpiresAt(sampledAt: number | undefined, receivedAt: number): number {
   if (typeof sampledAt !== 'number' || !Number.isFinite(sampledAt) || sampledAt <= 0) return 0
   // Allow for a Hub clock ahead of the browser without keeping the sample forever.
@@ -58,14 +96,18 @@ function getHostSample(metrics: Agent['host_metrics']) {
 
   const cpu = metrics.cpu_percent
   const cpuPercent = typeof cpu === 'number' && Number.isFinite(cpu) && cpu >= 0 && cpu <= 100 ? cpu : undefined
+  const cpuCores = validCPUCores(metrics.cpu_cores)
+  const loadAvg = validLoadAvg(metrics.load_avg)
   const memory = validBytes(metrics.memory)
   const disk = (metrics.disk?.scope === 'host_root' || metrics.disk?.scope === 'host_filesystem') &&
     validBytes(metrics.disk) ? metrics.disk : undefined
   const network = validNetwork(metrics.network)
   const diskIO = validDiskIO(metrics.disk_io)
-  if (cpuPercent === undefined && !memory && !disk && !network && !diskIO) return null
-  return { cpuPercent, memory, disk, network, diskIO }
+  if (cpuPercent === undefined && cpuCores === undefined && !loadAvg && !memory && !disk && !network && !diskIO) return null
+  return { cpuPercent, cpuCores, loadAvg, memory, disk, network, diskIO }
 }
+
+export type AgentHealthRow = ReturnType<typeof getAgentHealth>
 
 export function getAgentHealth(agent: Agent, now: number, receivedAt: number) {
   const fresh = agent.status === 'online' && agent.disabled !== true &&

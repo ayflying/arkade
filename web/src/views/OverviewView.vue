@@ -5,9 +5,7 @@ import { NAlert, NButton, NSkeleton, NTag } from 'naive-ui'
 import { listAgents } from '@/api/agents'
 import EmptyState from '@/components/common/EmptyState.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
-import HostUsage from '@/components/overview/HostUsage.vue'
-import HostRate from '@/components/overview/HostRate.vue'
-import type { RateReading } from '@/components/overview/HostRate.vue'
+import ServerHealthCard from '@/components/overview/ServerHealthCard.vue'
 import { usePolling } from '@/composables/usePolling'
 import type { Agent } from '@/types/agent'
 import { ApiError } from '@/types/api'
@@ -74,33 +72,6 @@ onScopeDispose(() => {
   listController?.abort()
   clearTimeout(expiryTimer)
 })
-
-function enterStacks(id: string) {
-  return { name: 'agent-stacks', params: { id } }
-}
-
-/**
- * 网络读数：主行接收、次行发送。
- *
- * 没有采样时返回空对象，让 HostRate 显示「无数据」——不能兜底成 0 B/s，
- * 那会把「没采到」说成「没有流量」。
- */
-function networkReadings(network?: { rx: number; tx: number }): { primary?: RateReading; secondary?: RateReading } {
-  if (!network) return {}
-  return {
-    primary: { caption: '↓', bytesPerSec: network.rx },
-    secondary: { caption: '↑', bytesPerSec: network.tx }
-  }
-}
-
-/** 磁盘 IO 读数：主行读、次行写；语义与网络读数一致，缺采样不造假。 */
-function diskIOReadings(io?: { read: number; write: number }): { primary?: RateReading; secondary?: RateReading } {
-  if (!io) return {}
-  return {
-    primary: { caption: '读', bytesPerSec: io.read },
-    secondary: { caption: '写', bytesPerSec: io.write }
-  }
-}
 </script>
 
 <template>
@@ -114,50 +85,41 @@ function diskIOReadings(io?: { read: number; write: number }): { primary?: RateR
     <n-alert v-if="errorText" :type="agents ? 'warning' : 'error'" title="未能刷新服务器健康" role="alert">
       {{ errorText }}。{{ agents ? '服务器状态为上次查询结果，不代表当前状态。' : '请点击刷新重试。' }}
     </n-alert>
-    <n-skeleton v-if="agents === null && !errorText" height="156px" />
+
+    <div v-if="agents === null && !errorText" class="fleet__skeleton">
+      <n-skeleton v-for="i in 4" :key="i" height="196px" :sharp="false" />
+    </div>
+
     <empty-state v-else-if="agents?.length === 0" description="暂无可访问的服务器。可在服务器页查看接入方式，或联系管理员确认授权。">
       <template #extra><n-button size="small" @click="router.push({ name: 'agents' })">查看服务器</n-button></template>
     </empty-state>
 
     <template v-if="agents?.length">
       <section class="fleet" aria-labelledby="fleet-heading">
-        <header class="fleet__header">
-          <div>
+        <header class="fleet__toolbar">
+          <div class="fleet__title">
             <h2 id="fleet-heading">服务器健康</h2>
-            <p>{{ errorText ? '上次成功查询' : '列表更新' }}：{{ formatAbsoluteTime(receivedAt / 1000) }}</p>
+            <span class="fleet__total"><strong>{{ agents.length }}</strong> 台</span>
+            <ul class="fleet__summary" aria-label="各健康状态的服务器数量">
+              <li v-for="state in breakdown" :key="state.key">
+                <n-tag :type="state.tone" :bordered="false" size="small" round>
+                  {{ state.label }} <b>{{ state.count }}</b>
+                </n-tag>
+              </li>
+            </ul>
           </div>
-          <span class="fleet__total"><strong>{{ agents.length }}</strong> 台可访问</span>
+          <span class="fleet__updated">
+            {{ errorText ? '上次成功查询' : '列表更新' }}：{{ formatAbsoluteTime(receivedAt / 1000) }}
+          </span>
         </header>
-        <ul class="fleet__summary" aria-label="各健康状态的服务器数量">
-          <li v-for="state in breakdown" :key="state.key">
-            <n-tag :type="state.tone" :bordered="false" size="small" round>
-              {{ state.label }} <b>{{ state.count }}</b>
-            </n-tag>
-          </li>
-        </ul>
-        <ul class="fleet__list" aria-label="服务器健康列表，离线与异常优先">
-          <li v-for="row in rows" :key="row.agent.id" class="fleet__row" :data-state="row.state.key">
-            <div class="host-identity">
-              <router-link class="arkade-link host-identity__name" :to="enterStacks(row.agent.id)">{{ agentDisplayName(row.agent) }}</router-link>
-              <n-tag :type="row.state.tone" size="small" :bordered="false">{{ row.state.label }}</n-tag>
-            </div>
-            <div v-if="row.sample && !errorText" class="host-metrics">
-              <host-usage label="CPU" :cpu-percent="row.sample.cpuPercent" />
-              <host-usage label="内存" :usage="row.sample.memory" />
-              <host-rate label="网络" v-bind="networkReadings(row.sample.network)" />
-              <host-rate label="磁盘 IO" v-bind="diskIOReadings(row.sample.diskIO)" />
-              <host-usage v-if="row.sample.disk" :label="row.sample.disk.scope === 'host_filesystem' ? '磁盘（监控分区）' : '磁盘（根分区）'" :usage="row.sample.disk" />
-            </div>
-            <div v-else class="host-no-data">
-              {{ errorText ? '当前用量未确认' : row.agent.status === 'online' && !row.agent.disabled ? '暂无有效用量采样' : '当前无可用用量' }}
-              <span v-if="row.state.key === 'no-data' && !errorText">{{ row.runtimeOk === true ? '引擎可达' : '引擎状态未知' }}</span>
-            </div>
-            <div class="host-time">
-              <template v-if="row.sample && !errorText"><span>采样时间</span>{{ formatAbsoluteTime(row.agent.sampled_at) }}</template>
-              <template v-else-if="row.agent.last_seen > 0"><span>最后心跳</span>{{ formatAbsoluteTime(row.agent.last_seen) }}</template>
-              <span v-else>无心跳记录</span>
-            </div>
-          </li>
+
+        <ul class="fleet__grid" aria-label="服务器健康列表，离线与异常优先">
+          <server-health-card
+            v-for="row in rows"
+            :key="row.agent.id"
+            :row="row"
+            :error-text="errorText"
+          />
         </ul>
       </section>
     </template>
@@ -165,37 +127,87 @@ function diskIOReadings(io?: { read: number; write: number }): { primary?: RateR
 </template>
 
 <style scoped>
-.dashboard { container-type: inline-size; }
-.dashboard > .n-alert { margin-bottom: 16px; }
-.fleet { border: 1px solid var(--arkade-border-color); border-radius: 10px; background: var(--arkade-surface-bg); }
-.fleet__header { display: flex; align-items: center; justify-content: space-between; gap: 12px 20px; flex-wrap: wrap; }
-.fleet__header { padding: 18px 20px 12px; }
-.fleet__header h2 { font-size: 17px; line-height: 1.35; margin: 0; color: var(--arkade-text-primary); }
-.fleet__header p { margin: 5px 0 0; font-size: 12px; color: var(--arkade-text-secondary); }
-.fleet__total { color: var(--arkade-text-secondary); white-space: nowrap; }
-.fleet__total strong { font-size: 23px; font-variant-numeric: tabular-nums; color: var(--arkade-text-primary); }
-.fleet__summary, .fleet__list { list-style: none; margin: 0; padding: 0; }
-.fleet__summary { display: flex; gap: 6px; flex-wrap: wrap; padding: 0 20px 16px; }
-.fleet__summary b { margin-inline-start: 4px; }
-.fleet__row { display: grid; grid-template-columns: minmax(145px, 1fr) minmax(0, 3.4fr) 132px; align-items: start; gap: 12px 20px; border-top: 1px solid var(--arkade-border-color); border-inline-start: 3px solid transparent; padding: 15px 20px 15px 17px; }
-.fleet__row:last-child { border-end-start-radius: 9px; border-end-end-radius: 9px; }
-.fleet__row[data-state='offline'], .fleet__row[data-state='engine-error'] { border-inline-start-color: var(--arkade-danger); background: var(--arkade-surface-bg-subtle); }
-.host-identity { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; min-width: 0; }
-.host-identity__name { font-weight: 600; overflow-wrap: anywhere; }
-.host-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); gap: 8px 16px; }
-.host-time, .host-no-data { color: var(--arkade-text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
-.host-time span, .host-no-data span { display: block; }
-@container (max-width: 820px) {
-  .fleet__row { grid-template-columns: minmax(0, 1fr) auto; align-items: start; }
-  .host-metrics, .host-no-data { grid-column: 1 / -1; grid-row: 2; }
-  .host-time { text-align: end; }
+.dashboard {
+  container-type: inline-size;
 }
-@container (max-width: 440px) {
-  .fleet__header { padding-inline: 12px; }
-  .fleet__summary { padding-inline: 12px; }
-  .fleet__row { grid-template-columns: minmax(0, 1fr); padding-inline: 9px 12px; }
-  .host-time { text-align: start; }
-  .host-time span { display: inline; margin-inline-end: 6px; }
-  .host-metrics { gap: 8px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+.dashboard > .n-alert {
+  margin-bottom: 14px;
+}
+
+.fleet__skeleton {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+}
+
+.fleet__toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.fleet__title {
+  display: flex;
+  align-items: center;
+  gap: 8px 10px;
+  flex-wrap: wrap;
+}
+
+.fleet__title h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--arkade-text-primary);
+}
+
+.fleet__total {
+  font-size: 12.5px;
+  color: var(--arkade-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.fleet__total strong {
+  color: var(--arkade-text-primary);
+  font-size: 14px;
+}
+
+.fleet__summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.fleet__summary b {
+  margin-inline-start: 4px;
+}
+
+.fleet__updated {
+  font-size: 12px;
+  color: var(--arkade-text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+.fleet__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+@container (max-width: 560px) {
+  .fleet__grid,
+  .fleet__skeleton {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 </style>

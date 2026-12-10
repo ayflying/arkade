@@ -44,6 +44,8 @@ export type HostDiskIOUsage = { read_bytes_per_sec: number; write_bytes_per_sec:
 
 export type HostMetrics = {
   cpu_percent?: number
+  cpu_cores?: number
+  load_avg?: [number, number, number]
   memory?: HostByteUsage
   disk?: HostByteUsage & { scope: 'host_root' | 'host_filesystem' }
   network?: HostNetworkUsage
