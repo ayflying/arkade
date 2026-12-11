@@ -73,6 +73,51 @@ func TestScanRejectsAbsoluteEnvFile(t *testing.T) {
 	}
 }
 
+// TestScanAllowsProjectDotEnvFile 验证指向项目自身 .env 的 env_file 被放行。
+//
+// Arkade 导入外部编排时会把项目 .env 与 compose.yml 一起落盘到管理区同一目录，
+// 因此短语法/列表/长语法指向 `.env` 或 `./.env` 在导入后语义保持一致。
+func TestScanAllowsProjectDotEnvFile(t *testing.T) {
+	cases := []string{
+		"services:\n  api:\n    image: alpine:3.19\n    env_file: .env\n",
+		"services:\n  api:\n    image: alpine:3.19\n    env_file: ./.env\n",
+		"services:\n  api:\n    image: alpine:3.19\n    env_file:\n      - .env\n",
+		"services:\n  api:\n    image: alpine:3.19\n    env_file:\n      - ./.env\n",
+		"services:\n  api:\n    image: alpine:3.19\n    env_file:\n      - path: .env\n        required: false\n",
+		"services:\n  api:\n    image: alpine:3.19\n    env_file:\n      - path: ./.env\n        required: true\n",
+		"services: {web: {image: nginx, env_file: [.env]}}\n",
+		"{services: {web: {image: nginx, env_file: ./.env}}}\n",
+	}
+	for _, c := range cases {
+		if got := ScanImportSafety(c); len(got) != 0 {
+			t.Errorf("指向同目录 .env 的 env_file 应被放行: %q\n阻塞项: %v", c, got)
+		}
+	}
+}
+
+// TestScanRejectsNonProjectEnvFile 验证非同目录 .env 的 env_file（含混合列表、长语法、插值）仍被拒。
+func TestScanRejectsNonProjectEnvFile(t *testing.T) {
+	cases := []string{
+		"services:\n  api:\n    image: alpine\n    env_file:\n      - .env\n      - ./extra.env\n",
+		"services:\n  api:\n    image: alpine\n    env_file:\n      - path: ./app.env\n        required: false\n",
+		"services:\n  api:\n    image: alpine\n    env_file: ../.env\n",
+		"services:\n  api:\n    image: alpine\n    env_file: sub/.env\n",
+		"services:\n  api:\n    image: alpine\n    env_file: .env.prod\n",
+		"services:\n  api:\n    image: alpine\n    env_file: ${ENV_FILE}\n",
+		"services:\n  api:\n    image: alpine\n    env_file: \"\"\n",
+	}
+	for _, c := range cases {
+		got := ScanImportSafety(c)
+		if len(got) == 0 {
+			t.Errorf("非同目录 .env 的 env_file 应被拒绝: %q", c)
+			continue
+		}
+		if !mentions(got, "env_file") {
+			t.Errorf("阻塞原因应指出 env_file，实际 %v", got)
+		}
+	}
+}
+
 // TestScanRejectsFlowStyleBypass 验证 flow style 写法不能绕过。
 //
 // 这是旧版按行扫描最典型的漏洞：一行就能藏住整个危险字段，
@@ -83,7 +128,7 @@ func TestScanRejectsFlowStyleBypass(t *testing.T) {
 		"services: {web: {image: nginx, env_file: ./x}}\n",
 		"services: {web: {image: nginx, volumes: [\"./data:/data\"]}}\n",
 		"services: {web: {image: nginx, build: .}}\n",
-		"{services: {web: {env_file: ./.env}}}\n",
+		"{services: {web: {env_file: ./other.env}}}\n",
 	}
 	for _, c := range cases {
 		if got := ScanImportSafety(c); len(got) == 0 {

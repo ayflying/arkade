@@ -79,14 +79,14 @@ var (
 	blockingTopLevel = map[string]string{
 		"include": "引用了另一份编排文件（include），导入后该文件不会被一起复制，暂不支持导入",
 	}
-	// 服务级拒绝。
+	// 服务级一律拒绝的字段（env_file 单独按路径判定：仅放行同目录 .env / ./.env）。
 	blockingServiceFields = map[string]string{
-		"env_file": "引用了外部环境变量文件（env_file），导入后基准目录改变，该引用会指向错误位置，暂不支持导入",
-		"build":    "需要构建上下文（build），导入后相对路径与构建产物都无法保证正确，暂不支持导入",
-		"extends":  "继承了另一份编排文件里的服务（extends），导入后该文件不会被一起复制，暂不支持导入",
-		"configs":  "引用了配置文件（configs），导入后外部文件不会跟着复制，暂不支持导入",
-		"secrets":  "引用了密钥文件（secrets），导入后外部文件不会跟着复制，暂不支持导入",
+		"build":   "需要构建上下文（build），导入后相对路径与构建产物都无法保证正确，暂不支持导入",
+		"extends": "继承了另一份编排文件里的服务（extends），导入后该文件不会被一起复制，暂不支持导入",
+		"configs": "引用了配置文件（configs），导入后外部文件不会跟着复制，暂不支持导入",
+		"secrets": "引用了密钥文件（secrets），导入后外部文件不会跟着复制，暂不支持导入",
 	}
+	envFileBlockedReason = "引用了除同目录 .env 以外的环境变量文件（env_file），导入后该文件不会被一起复制，暂不支持导入"
 )
 
 // maxScanBytes 是待扫描内容的字节上限（1MB）。
@@ -292,6 +292,13 @@ func scanServices(node *yaml.Node) []ImportBlocker {
 				})
 				continue
 			}
+			// env_file 仅放行指向项目自身同目录 .env / ./.env 的条目，
+			// 因为 Arkade 会把项目 .env 随 compose.yml 一起迁入管理区同一目录；
+			// 其它相对/绝对路径或含插值的 env_file 仍一律拒绝。
+			if field == "env_file" {
+				out = append(out, scanEnvFile(svcName, fk.Line, fv)...)
+				continue
+			}
 			// bind 挂载的相对路径：volumes 里的 "./x:/y" 或长语法 source: ./x。
 			if field == "volumes" {
 				out = append(out, scanRelativeMounts(svcName, fv)...)
@@ -300,6 +307,79 @@ func scanServices(node *yaml.Node) []ImportBlocker {
 		}
 	}
 	return out
+}
+
+// scanEnvFile 检查服务级 env_file 字段。
+//
+// 仅当每一项都明确指向同目录 `.env` 或 `./.env`（支持短语法标量、字符串列表
+// 以及 Compose 长语法 `{path: .env, required?: bool, format?: ...}`）时放行；
+// 其它任意文件、绝对路径、上级/子目录路径、含变量插值或未知节点结构一律拒绝，
+// 且不回显任何路径原文。
+func scanEnvFile(service string, keyLine int, node *yaml.Node) []ImportBlocker {
+	block := func(line int) ImportBlocker {
+		if line <= 0 {
+			line = keyLine
+		}
+		return ImportBlocker{
+			Service: service,
+			Field:   "env_file",
+			Line:    line,
+			Reason:  envFileBlockedReason,
+		}
+	}
+	checkItem := func(item *yaml.Node) *ImportBlocker {
+		if item == nil {
+			b := block(keyLine)
+			return &b
+		}
+		switch item.Kind {
+		case yaml.ScalarNode:
+			if item.Tag == "!!str" && isProjectDotEnvPath(item.Value) {
+				return nil
+			}
+			b := block(item.Line)
+			return &b
+		case yaml.MappingNode:
+			pathNode := mapValue(item, "path")
+			if pathNode != nil && pathNode.Kind == yaml.ScalarNode && pathNode.Tag == "!!str" && isProjectDotEnvPath(pathNode.Value) {
+				return nil
+			}
+			line := item.Line
+			if pathNode != nil && pathNode.Line > 0 {
+				line = pathNode.Line
+			}
+			b := block(line)
+			return &b
+		default:
+			b := block(item.Line)
+			return &b
+		}
+	}
+
+	if node == nil {
+		return []ImportBlocker{block(keyLine)}
+	}
+	switch node.Kind {
+	case yaml.SequenceNode:
+		var out []ImportBlocker
+		for _, item := range node.Content {
+			if b := checkItem(item); b != nil {
+				out = append(out, *b)
+			}
+		}
+		return out
+	default:
+		if b := checkItem(node); b != nil {
+			return []ImportBlocker{*b}
+		}
+		return nil
+	}
+}
+
+// isProjectDotEnvPath 仅匹配指向项目同目录 .env 的两种标准写法。
+func isProjectDotEnvPath(p string) bool {
+	p = strings.TrimSpace(p)
+	return p == ".env" || p == "./.env"
 }
 
 // scanRelativeMounts 检查 volumes 里的挂载源。
