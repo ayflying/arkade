@@ -71,6 +71,12 @@ type DeleteRes struct {
 	Result     *SyncResult `json:"result"`
 	ConfigHash string      `json:"config_hash"`
 }
+type UnmanageRes struct {
+	Name             string `json:"name"`
+	Unmanaged        bool   `json:"unmanaged"`
+	WorkspaceCleaned bool   `json:"workspace_cleaned"`
+	SyncHint         string `json:"sync_hint,omitempty"`
+}
 type LogsRes struct {
 	Lines     []string `json:"lines"`
 	Truncated bool     `json:"truncated"`

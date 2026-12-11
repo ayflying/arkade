@@ -20,5 +20,6 @@ type SystemSettings struct {
 	LoginMaxAttempts    any //
 	LoginWindowSeconds  any //
 	AuditRetentionDays  any //
+	AutoAdoptEnabled    any //
 	Version             any //
 }

@@ -79,9 +79,13 @@ def check_agent(config):
     assert "INITIAL_PASS" not in env
     assert "DB_PASSWORD" not in env
     assert "LOCAL_AGENT_TOKEN" not in env
-    assert any(volume["target"] == "/var/run/docker.sock" for volume in agent["volumes"])
-    assert not any("toml" in volume["target"] for volume in agent["volumes"])
-    assert config["volumes"]["agent-data"]["name"] == "arkade-agent-data"
+    mounts = {volume["target"]: volume for volume in agent["volumes"]}
+    assert set(mounts) == {"/opt/arkade/agent", "/var/run/docker.sock"}
+    assert mounts["/opt/arkade/agent"]["type"] == "bind"
+    assert mounts["/opt/arkade/agent"]["source"] == "/opt/arkade/agent"
+    assert mounts["/var/run/docker.sock"]["source"] == "/var/run/docker.sock"
+    assert not any("toml" in target for target in mounts)
+    assert not config.get("volumes"), "Agent 数据目录采用同路径宿主挂载，不再声明具名卷"
 
 
 def main():

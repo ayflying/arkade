@@ -72,6 +72,10 @@ func bindOperationalRoutes(s *ghttp.Server, d Deps) {
 			state = d.AutoAdopt.state(agent, name)
 		}
 		return state.Status, state.Reason, ok
+	}, MarkAutoAdoptSkipped: func(ctx context.Context, agent, name, reason string) {
+		if d.AutoAdopt != nil {
+			d.AutoAdopt.MarkSkipped(ctx, agent, name, reason)
+		}
 	}})
 	if d.RegisterBackgroundClose != nil {
 		d.RegisterBackgroundClose(func(ctx context.Context) error { return stackscontroller.Close(ctx, stacks) })

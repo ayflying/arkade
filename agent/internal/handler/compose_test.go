@@ -39,7 +39,7 @@ func TestComposeMethodsRegistered(t *testing.T) {
 	methods := []string{
 		envelope.MethodComposeList, envelope.MethodComposeUp, envelope.MethodComposeDown,
 		envelope.MethodComposeStop, envelope.MethodComposeRestart, envelope.MethodComposePull,
-		envelope.MethodComposeRebuild, envelope.MethodComposeRemove, envelope.MethodComposeBackup,
+		envelope.MethodComposeRebuild, envelope.MethodComposeRemove, envelope.MethodComposeUnmanage, envelope.MethodComposeBackup,
 		envelope.MethodComposeLogs, envelope.MethodComposePS,
 	}
 	for _, m := range methods {

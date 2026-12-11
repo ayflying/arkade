@@ -117,6 +117,7 @@ const (
 	MethodComposePull    = "compose.pull"    // 拉取镜像（对应"更新镜像"）
 	MethodComposeRebuild = "compose.rebuild" // 强制重建（pull + up --force-recreate）
 	MethodComposeRemove        = "compose.remove"         // 删除编排：down -v + 删除本机文件
+	MethodComposeUnmanage      = "compose.unmanage"       // 解除纳管：仅删除 Agent 工作区副本，绝不停止或移除容器
 	MethodComposeBackup             = "compose.backup"               // 备份编排文件与关联数据卷清单
 	MethodComposeBackupList         = "compose.backup.list"          // 列出编排在 Agent 本机的历史备份
 	MethodComposeBackupDelete       = "compose.backup.delete"        // 删除指定历史备份
@@ -253,6 +254,7 @@ const (
 	LocalMethodComposePull    = MethodComposePull
 	LocalMethodComposeRebuild = MethodComposeRebuild
 	LocalMethodComposeRemove        = MethodComposeRemove
+	LocalMethodComposeUnmanage      = MethodComposeUnmanage
 	LocalMethodComposeBackup             = MethodComposeBackup
 	LocalMethodComposeBackupList         = MethodComposeBackupList
 	LocalMethodComposeBackupDelete       = MethodComposeBackupDelete

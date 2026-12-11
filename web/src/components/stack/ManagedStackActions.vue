@@ -32,7 +32,9 @@ import StackMigrateModal from './StackMigrateModal.vue'
 import type { StackOperationAction } from '@/types/stackOperationTask'
 import { STACK_OPERATION_ACTIONS, STACK_OPERATION_META } from '@/types/stackOperationTask'
 import type { StackMigrateTarget } from '@/types/stackMigrate'
+import { unmanageStack } from '@/api/stacks'
 import { confirmAction, confirmWithOption } from '@/utils/confirm'
+import { toastError, toastSuccess, toastWarning } from '@/utils/feedback'
 import { useAgentsStore } from '@/stores/agents'
 
 const props = defineProps<{
@@ -267,6 +269,47 @@ async function handleMigrate(): Promise<void> {
 function handleMigrateShow(value: boolean): void {
   migrateShow.value = value
 }
+
+/* ───────── 解除纳管（不触碰运行中的容器） ───────── */
+
+const unmanageDisabled = computed(() =>
+  props.busy || running.value || anyBusy.value || migrateBusy.value
+)
+
+function unmanageHint(): string {
+  if (anyBusy.value || migrateBusy.value) return '已有操作正在执行，请等它结束'
+  return '仅从 Arkade 移出纳管记录并停止自动接管，不会停止或删除任何运行中的容器和数据卷'
+}
+
+async function handleUnmanage(): Promise<void> {
+  if (unmanageDisabled.value) return
+  running.value = true
+  try {
+    const ok = await confirmAction({
+      title: '确认解除纳管？',
+      content:
+        `将把「${props.stackName}」从 Arkade 纳管列表中移出，并标记为不再自动重新接管。\n\n` +
+        '此操作不会停止、重启或删除任何运行中的容器、网络或数据卷。',
+      positiveText: '解除纳管',
+      danger: false
+    })
+    if (!ok || !alive) return
+    const res = await unmanageStack(props.agentId, props.stackName)
+    if (!alive) return
+    if (!res.workspace_cleaned && res.sync_hint) {
+      toastWarning(res.sync_hint)
+    } else {
+      toastSuccess('已解除纳管，运行中的容器与数据卷未受影响')
+    }
+    handleRemoved()
+  } catch (err) {
+    if (alive) {
+      toastError(err instanceof Error ? err.message : '解除纳管失败')
+    }
+  } finally {
+    if (alive) running.value = false
+  }
+}
 </script>
 
 <template>
@@ -290,6 +333,17 @@ function handleMigrateShow(value: boolean): void {
       @click="handleMigrate"
     >
       迁移
+    </n-button>
+
+    <n-button
+      size="small"
+      type="warning"
+      secondary
+      :disabled="unmanageDisabled"
+      :title="unmanageHint()"
+      @click="handleUnmanage"
+    >
+      解除纳管
     </n-button>
 
     <n-button

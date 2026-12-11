@@ -101,3 +101,54 @@ func (c *Controller) Delete(ctx context.Context, r *api.DeleteReq) (*api.DeleteR
 	c.d.Log.Info("删除编排", "agent", r.AgentID, "name", r.Name, "下发成功", true)
 	return &api.DeleteRes{Name: r.Name, SyncOK: true, SyncHint: "", Result: comp.SyncResult(res, true), ConfigHash: rec.ConfigHash}, nil
 }
+
+const unmanageAutoAdoptReason = "已手动解除纳管，后台不再自动重新接管；如需纳管请手动登记或点击重试扫描"
+
+// Unmanage 解除编排纳管：清理 Agent 工作区副本（若在线且支持）、删除 Hub 纳管记录并标记不再自动接管。
+// 绝不停止、重启或删除任何运行中的容器、网络与数据卷。
+func (c *Controller) Unmanage(ctx context.Context, r *api.UnmanageReq) (*api.UnmanageRes, error) {
+	if e := c.check(ctx, r.AgentID, r.Name, user.PermManage); e != nil {
+		return nil, e
+	}
+	if _, e := c.d.DB.GetComposeStack(ctx, r.AgentID, r.Name); e != nil {
+		return nil, c.storeError(e, "编排不存在")
+	}
+
+	workspaceCleaned := true
+	syncHint := ""
+	if _, ce := c.d.Ops.ComposeUnmanage(ctx, r.AgentID, envelope.ComposeOpPayload{Name: r.Name}); ce != nil {
+		switch ce.Code {
+		case envelope.CodeAgentOffline:
+			workspaceCleaned = false
+			syncHint = "已从 Arkade 移除纳管记录；由于目标服务器当前离线，未能清理 Agent 工作区副本，容器未受影响"
+		case envelope.CodeUnsupported:
+			workspaceCleaned = false
+			syncHint = "已从 Arkade 移除纳管记录；目标 Agent 版本暂不支持自动清理工作区副本，升级 Agent 后可按需处理，容器未受影响"
+		default:
+			return nil, controller.Failure(ce.Code, "解除纳管未完成，编排记录已保留："+ce.Message)
+		}
+	}
+
+	if e := c.d.DB.DeleteComposeStack(ctx, r.AgentID, r.Name); e != nil {
+		return nil, c.storeError(e, "编排不存在")
+	}
+	if e := c.d.DB.PurgeMonitorProjectData(ctx, r.AgentID, r.Name); e != nil {
+		c.d.Log.Error("解除纳管后清理监控数据失败，将在保留期到期后自动清理", "agent", r.AgentID, "name", r.Name, "err", e)
+	}
+	if c.d.MarkAutoAdoptSkipped != nil {
+		c.d.MarkAutoAdoptSkipped(ctx, r.AgentID, r.Name, unmanageAutoAdoptReason)
+	} else {
+		_ = c.d.DB.SaveAutoAdoptState(ctx, r.AgentID, r.Name, store.AutoAdoptState{
+			Status:        store.AutoAdoptStatusSkipped,
+			Reason:        unmanageAutoAdoptReason,
+			LastScannedAt: time.Now().UTC(),
+		})
+	}
+	c.d.Log.Info("解除编排纳管", "agent", r.AgentID, "name", r.Name, "workspace_cleaned", workspaceCleaned)
+	return &api.UnmanageRes{
+		Name:             r.Name,
+		Unmanaged:        true,
+		WorkspaceCleaned: workspaceCleaned,
+		SyncHint:         syncHint,
+	}, nil
+}

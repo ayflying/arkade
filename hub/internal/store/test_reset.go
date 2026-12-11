@@ -29,12 +29,12 @@ ORDER BY tablename`, dbmigrate.MigrationsTable, dbmigrate.ChecksumsTable)
 			return gerror.Wrap(err, "清空测试业务表失败")
 		}
 	}
-	// 恢复与最新迁移（000001+000002+000003+000008+000009）完全一致的默认种子行。
+	// 恢复与最新迁移（000001+000002+000003+000008+000009+000015）完全一致的默认种子行。
 	if _, err = d.gdb.Exec(ctx, `
 INSERT INTO system_settings
     (id, site_name, login_notice, registration_enabled, registration_group_id,
-     session_ttl_seconds, login_max_attempts, login_window_seconds, audit_retention_days, version)
-VALUES (1, 'Arkade', '', 0, NULL, 2592000, 5, 900, 30, 2)`); err != nil {
+     session_ttl_seconds, login_max_attempts, login_window_seconds, audit_retention_days, auto_adopt_enabled, version)
+VALUES (1, 'Arkade', '', 0, NULL, 2592000, 5, 900, 30, 1, 2)`); err != nil {
 		return gerror.Wrap(err, "恢复 system_settings 初始行失败")
 	}
 	if _, err = d.gdb.Exec(ctx, `INSERT INTO monitor_config (id) VALUES (1)`); err != nil {

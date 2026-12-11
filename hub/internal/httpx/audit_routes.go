@@ -119,6 +119,7 @@ var auditRoutes = map[string]auditRoute{
 
 	// 编排任务仅记录受理，不把202当作实际执行成功；输出不入审计。
 	"/api/agents/{agentID}/stacks/{name}/env":                         {Action: audit.ActionStackUpdate, TargetParam: "name"},
+	"/api/agents/{agentID}/stacks/{name}/unmanage":                    {Action: audit.ActionStackUnmanage, TargetParam: "name"},
 	"/api/agents/{agentID}/stacks/{name}/operation-tasks":             {Action: audit.ActionStackAction, TargetParam: "name", SubAction: true},
 	"/api/agents/{agentID}/stacks/{name}/backups/import":                          {Action: audit.ActionStackBackupImport, TargetParam: "name"},
 	"/api/agents/{agentID}/stacks/{name}/backups/{backupID}/restore":              {Action: audit.ActionStackBackupRestore, TargetParam: "name"},

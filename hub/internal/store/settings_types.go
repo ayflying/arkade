@@ -8,7 +8,7 @@ import (
 type SystemSettings struct {
 	ID                                                                                   int
 	SiteName, LoginNotice, RegistrationGroupID                                           string
-	RegistrationEnabled                                                                  bool
+	RegistrationEnabled, AutoAdoptEnabled                                                bool
 	SessionTTLSeconds, LoginMaxAttempts, LoginWindowSeconds, AuditRetentionDays, Version int64
 }
 type OIDCProvider struct {

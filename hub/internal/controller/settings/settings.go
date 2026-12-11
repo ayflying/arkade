@@ -30,7 +30,17 @@ func (c *Controller) Update(ctx context.Context, _ *api.UpdateReq) (*api.UpdateR
 	if !input.LocalLoginEnabled {
 		return nil, controller.Failure("bad_request", "本地密码登录必须保持启用")
 	}
-	p, err := c.service.Update(ctx, settingsRecord(input.SettingsView), input.Version)
+	rec := settingsRecord(input.SettingsView)
+	if input.AutoAdoptEnabled != nil {
+		rec.AutoAdoptEnabled = *input.AutoAdoptEnabled
+	} else {
+		cur, err := c.service.Get(ctx)
+		if err != nil {
+			return nil, mapped(err)
+		}
+		rec.AutoAdoptEnabled = cur.AutoAdoptEnabled
+	}
+	p, err := c.service.Update(ctx, rec, input.Version)
 	if err != nil {
 		return nil, mapped(err)
 	}

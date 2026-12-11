@@ -20,7 +20,7 @@ func TestAllActionsHaveLabels(t *testing.T) {
 	all := []string{
 		ActionContainerStart, ActionContainerStop, ActionContainerRestart, ActionContainerRemove,
 		ActionContainerRecreate, ActionContainerExec, ActionContainerTerminal,
-		ActionStackCreate, ActionStackUpdate, ActionStackDelete, ActionStackAction,
+		ActionStackCreate, ActionStackUpdate, ActionStackDelete, ActionStackUnmanage, ActionStackAction,
 		ActionStackDraft, ActionStackPreview, ActionStackAdopt, ActionStackRetryAdopt,
 		ActionStackCopyConfig, ActionStackMigrate, ActionStackBackupRestore, ActionStackBackupImport, ActionStackBackupDelete,
 		ActionStackBackupSchedule, ActionStackBackupScheduleDelete,

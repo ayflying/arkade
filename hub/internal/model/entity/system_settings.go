@@ -15,5 +15,6 @@ type SystemSettings struct {
 	LoginMaxAttempts    int    `json:"loginMaxAttempts"    orm:"login_max_attempts"    ` //
 	LoginWindowSeconds  int64  `json:"loginWindowSeconds"  orm:"login_window_seconds"  ` //
 	AuditRetentionDays  int    `json:"auditRetentionDays"  orm:"audit_retention_days"  ` //
+	AutoAdoptEnabled    int    `json:"autoAdoptEnabled"    orm:"auto_adopt_enabled"    ` //
 	Version             int64  `json:"version"             orm:"version"               ` //
 }

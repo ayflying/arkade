@@ -41,10 +41,11 @@ const (
 	ActionContainerTerminal = "container.terminal"
 
 	// 编排
-	ActionStackCreate  = "stack.create"
-	ActionStackUpdate  = "stack.update"
-	ActionStackDelete  = "stack.delete"
-	ActionStackAction  = "stack.action"
+	ActionStackCreate   = "stack.create"
+	ActionStackUpdate   = "stack.update"
+	ActionStackDelete   = "stack.delete"
+	ActionStackUnmanage = "stack.unmanage"
+	ActionStackAction   = "stack.action"
 	ActionStackDraft   = "stack.draft"
 	ActionStackPreview = "stack.preview"
 	ActionStackAdopt   = "stack.adopt"
@@ -178,6 +179,7 @@ var labels = map[string]string{
 	ActionStackCreate:     "创建编排",
 	ActionStackUpdate:     "修改编排",
 	ActionStackDelete:     "删除编排",
+	ActionStackUnmanage:   "解除编排纳管",
 	ActionStackAction:     "操作编排",
 	ActionStackDraft:      "保存外部编排草稿",
 	ActionStackPreview:    "预检外部编排登记",

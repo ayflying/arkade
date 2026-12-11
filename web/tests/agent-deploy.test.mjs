@@ -8,14 +8,15 @@ const input = {
   token: 'test-token'
 }
 
-test('部署只需要 Compose，默认使用 Docker Hub 的 latest、无前缀变量并保留现有挂载', () => {
+test('部署只需要 Compose，默认使用 Docker Hub 的 latest、无前缀变量并采用同路径宿主机挂载', () => {
   const compose = buildComposeSnippet(input)
   assert.match(compose, /^    image: ayflying\/arkade-agent:latest$/m)
   assert.match(compose, /^    restart: unless-stopped$/m)
   assert.match(compose, /^      HUB_URL: "https:\/\/hub\.example\.com:8443"$/m)
   assert.match(compose, /^      AGENT_TOKEN: "test-token"$/m)
   assert.match(compose, /^      AGENT_NAME: "测试服务器"$/m)
-  assert.match(compose, /^      - agent-data:\/opt\/arkade\/agent$/m)
+  assert.match(compose, /^      - \/opt\/arkade\/agent:\/opt\/arkade\/agent$/m)
+  assert.doesNotMatch(compose, /agent-data:/)
   /*
    * 只保留必填项：数据目录、运行时类型、日志级别等都由镜像默认值决定，
    * 写进编排只会让运维以为必须改，且容易和卷挂载点写岔。

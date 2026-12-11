@@ -55,6 +55,11 @@ func (o *Ops) ComposeRemove(ctx context.Context, agentID string, req envelope.Co
 	return o.callCompose(ctx, agentID, envelope.MethodComposeRemove, req)
 }
 
+// ComposeUnmanage 解除编排纳管：仅删除 Agent 工作区副本，绝不停止或删除容器。
+func (o *Ops) ComposeUnmanage(ctx context.Context, agentID string, req envelope.ComposeOpPayload) (envelope.ComposeOpResult, *ConnError) {
+	return o.callCompose(ctx, agentID, envelope.MethodComposeUnmanage, req)
+}
+
 // callCompose 是全部编排动作的唯一调用实现。
 //
 // 七个动作的收发流程完全一样（下发 → 解码 ComposeOpResult），

@@ -246,6 +246,7 @@ func TestAuditRouteMappingsForMonitorAndMigrate(t *testing.T) {
 		{"PUT", "/api/monitor/config", audit.ActionMonitorUpdate, "", false},
 		{"POST", "/api/monitor/test", audit.ActionMonitorTest, "", false},
 		{"POST", "/api/agents/{agentID}/stacks/{name}/migrate", audit.ActionStackMigrate, "name", false},
+		{"POST", "/api/agents/{agentID}/stacks/{name}/unmanage", audit.ActionStackUnmanage, "name", false},
 		{"POST", "/api/settings/registries", audit.ActionRegistryCreate, "", false},
 		{"PUT", "/api/settings/registries/{registryID}", audit.ActionRegistryUpdate, "registryID", false},
 		{"DELETE", "/api/settings/registries/{registryID}", audit.ActionRegistryDelete, "registryID", false},

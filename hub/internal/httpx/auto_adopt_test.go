@@ -221,3 +221,54 @@ func TestAutoAdoptPreservesEnvContent(t *testing.T) {
 		t.Fatalf("ConfigHash 未覆盖 EnvContent: %s", r.ConfigHash)
 	}
 }
+
+// TestAutoAdoptRespectsGlobalSettingAndMarkSkipped 验证全局自动接管开关关闭时跳过扫描，
+// 以及单个编排调用 MarkSkipped（如解除纳管）后不再被后台重新接管。
+func TestAutoAdoptRespectsGlobalSettingAndMarkSkipped(t *testing.T) {
+	e := newTestEnv(t)
+	ctx := context.Background()
+	f := &autoBackendFake{content: "services:\n  web:\n    image: nginx:1.25\n"}
+	a := newAutoAdopter(e.db, f, nil)
+
+	// 1. 关闭全局自动接管后，scan 不应发起接管，state 应提示已关闭。
+	s, err := e.db.GetSystemSettings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.AutoAdoptEnabled = false
+	if err := e.db.UpdateSystemSettings(ctx, s, s.Version); err != nil {
+		t.Fatal(err)
+	}
+	a.scan(ctx, "test-agent")
+	if _, err := e.db.GetComposeStack(ctx, "test-agent", "auto-test"); err == nil {
+		t.Fatal("全局自动接管关闭时不应接管外部编排")
+	}
+	st := a.state("test-agent", "auto-test")
+	if st.Status != store.AutoAdoptStatusSkipped || !strings.Contains(st.Reason, "关闭自动接管") {
+		t.Fatalf("关闭开关后状态应为 skipped 并说明已关闭，实际: %+v", st)
+	}
+
+	// 2. 重新开启全局自动接管，但对目标编排调用 MarkSkipped（解除纳管语义），scan 仍不应重新接管。
+	s, err = e.db.GetSystemSettings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.AutoAdoptEnabled = true
+	if err := e.db.UpdateSystemSettings(ctx, s, s.Version); err != nil {
+		t.Fatal(err)
+	}
+	a.MarkSkipped(ctx, "test-agent", "auto-test", "已手动解除纳管")
+	a.scan(ctx, "test-agent")
+	if _, err := e.db.GetComposeStack(ctx, "test-agent", "auto-test"); err == nil {
+		t.Fatal("已手动解除纳管的编排不应被后台重新自动接管")
+	}
+
+	// 3. 手动清除结论（重试扫描）后，下一轮可恢复自动接管。
+	if err := a.RetryAutoAdopt(ctx, "test-agent", "auto-test"); err != nil {
+		t.Fatal(err)
+	}
+	a.scan(ctx, "test-agent")
+	if _, err := e.db.GetComposeStack(ctx, "test-agent", "auto-test"); err != nil {
+		t.Fatalf("重试扫描后应恢复自动接管，实际失败: %v", err)
+	}
+}

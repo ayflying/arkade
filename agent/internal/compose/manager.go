@@ -411,6 +411,25 @@ func (m *Manager) RemoveWithVolumes(ctx context.Context, name string, removeVolu
 	})
 }
 
+// Unmanage 解除编排纳管：仅移除 Arkade 在 Agent 工作区保存的编排副本，
+// 绝不执行 docker compose down / stop / rm，保证运行中的容器、网络与数据卷不受影响。
+func (m *Manager) Unmanage(ctx context.Context, name string) (Result, error) {
+	n, err := cleanName(name)
+	if err != nil {
+		return Result{}, err
+	}
+
+	return m.lockedRun(ctx, n, func() (Result, error) {
+		if err := m.ws.Remove(n); err != nil {
+			return Result{}, err
+		}
+		return Result{
+			ExitCode: 0,
+			Output:   "已清理 Arkade 工作区编排副本，容器与数据卷未受影响",
+		}, nil
+	})
+}
+
 // Logs 拉取日志。
 func (m *Manager) Logs(ctx context.Context, name, service string, tail int) (Result, error) {
 	n, err := cleanName(name)

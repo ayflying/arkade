@@ -73,9 +73,25 @@ func (a *autoAdopter) recordedState(agent, name string) (autoAdoptState, bool) {
 	}
 	return autoAdoptState{Status: prev.Status, Reason: prev.Reason}, true
 }
+const autoAdoptDisabledReason = "系统设置已关闭自动接管；仍可手动查看或登记到 Arkade"
+
+func (a *autoAdopter) enabled(ctx context.Context) bool {
+	if a.db == nil {
+		return true
+	}
+	s, err := a.db.GetSystemSettings(ctx)
+	if err != nil {
+		return true
+	}
+	return s.AutoAdoptEnabled
+}
+
 func (a *autoAdopter) state(agent, name string) autoAdoptState {
 	if s, ok := a.recordedState(agent, name); ok {
 		return s
+	}
+	if !a.enabled(context.Background()) {
+		return autoAdoptState{Status: store.AutoAdoptStatusSkipped, Reason: autoAdoptDisabledReason}
 	}
 	return autoAdoptState{Status: autoAdoptStatusPending, Reason: "等待后台扫描，兼容项目将自动登记配置；容器仍可直接管理"}
 }
@@ -155,6 +171,9 @@ func (a *autoAdopter) close() {
 func (a *autoAdopter) scan(parent context.Context, agent string) {
 	ctx, cancel := context.WithTimeout(parent, 3*time.Minute)
 	defer cancel()
+	if !a.enabled(ctx) {
+		return
+	}
 	list, err := a.ops.ComposeList(ctx, agent)
 	if err != nil {
 		return
@@ -323,6 +342,17 @@ func (a *autoAdopter) adopt(ctx context.Context, agent, name string, known map[s
 	// 项目下次扫描判定（synced_at 非零）时被忽略，且 prune 也会收走它。
 	_ = a.db.DeleteAutoAdoptState(ctx, agent, name)
 	a.set(agent, name, "adopted", "已自动接管，未重启或重建容器")
+}
+
+// MarkSkipped 将指定项目标记为已跳过（写入持久化结论并更新内存），
+// 用于用户手动"解除纳管"后阻止后台下一轮扫描重新自动接管。
+func (a *autoAdopter) MarkSkipped(ctx context.Context, agent, name, reason string) {
+	now := time.Now()
+	a.persist(ctx, agent, name, store.AutoAdoptState{
+		Status:        store.AutoAdoptStatusSkipped,
+		Reason:        reason,
+		LastScannedAt: now,
+	})
 }
 
 // RetryAutoAdopt 清掉某个项目的自动发现结论，让它下一轮重新被扫描。

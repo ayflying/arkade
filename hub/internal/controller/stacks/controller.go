@@ -25,9 +25,10 @@ type Deps struct {
 	Ops             *agentlink.Ops
 	Session         controller.SessionAccessor
 	Log             *slog.Logger
-	Migrate           *stackmigrate.Manager
-	AutoState         func(agent, name string) (status, reason string, recorded bool)
-	ResolveRegistries func(ctx context.Context, agentID, stackName, composeYAML, envContent string) ([]envelope.RegistryAuth, error)
+	Migrate              *stackmigrate.Manager
+	AutoState            func(agent, name string) (status, reason string, recorded bool)
+	MarkAutoAdoptSkipped func(ctx context.Context, agent, name, reason string)
+	ResolveRegistries    func(ctx context.Context, agentID, stackName, composeYAML, envContent string) ([]envelope.RegistryAuth, error)
 }
 type Controller struct {
 	d        Deps

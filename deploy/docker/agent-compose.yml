@@ -19,15 +19,12 @@ services:
       LOG_LEVEL: info
       LOG_FORMAT: text
     volumes:
-      - agent-data:/opt/arkade/agent
+      # 与宿主机保持同路径挂载，确保编排文件在宿主机与容器内路径一致，外部面板可直接定位。
+      - /opt/arkade/agent:/opt/arkade/agent
       # 等价于宿主机高权限；远程服务器只需 Agent，不重复启动 Hub。
       - /var/run/docker.sock:/var/run/docker.sock
     networks:
       - arkade
-
-volumes:
-  agent-data:
-    name: arkade-agent-data
 
 networks:
   arkade:

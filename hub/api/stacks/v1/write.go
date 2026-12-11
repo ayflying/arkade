@@ -27,6 +27,11 @@ type DeleteReq struct {
 	Name          string `json:"-" in:"path" name:"name"`
 	RemoveVolumes string `json:"-" in:"query" name:"remove_volumes"`
 }
+type UnmanageReq struct {
+	g.Meta  `path:"/api/agents/{agentID}/stacks/{name}/unmanage" method:"post"`
+	AgentID string `json:"-" in:"path" name:"agentID"`
+	Name    string `json:"-" in:"path" name:"name"`
+}
 type ActionReq struct {
 	g.Meta  `path:"/api/agents/{agentID}/stacks/{name}/actions" method:"post"`
 	AgentID string `json:"-" in:"path" name:"agentID"`

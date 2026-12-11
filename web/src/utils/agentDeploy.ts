@@ -67,11 +67,8 @@ services:
       HUB_URL: ${quoteComposeValue(hubUrl.origin)}
       AGENT_NAME: ${quoteComposeValue(input.agentName || 'arkade-agent')}
     volumes:
-      # 镜像内数据目录固定为 /opt/arkade/agent，挂载它即可保留身份与数据。
-      - agent-data:${AGENT_DATA_DIR}
+      # 与宿主机保持同路径挂载，确保编排文件在宿主机可直接访问（宝塔等外部面板也可定位）。
+      - ${AGENT_DATA_DIR}:${AGENT_DATA_DIR}
       - /var/run/docker.sock:/var/run/docker.sock
-
-volumes:
-  agent-data:
 `
 }

@@ -30,6 +30,7 @@ type SystemSettingsColumns struct {
 	LoginMaxAttempts    string //
 	LoginWindowSeconds  string //
 	AuditRetentionDays  string //
+	AutoAdoptEnabled    string //
 	Version             string //
 }
 
@@ -44,6 +45,7 @@ var systemSettingsColumns = SystemSettingsColumns{
 	LoginMaxAttempts:    "login_max_attempts",
 	LoginWindowSeconds:  "login_window_seconds",
 	AuditRetentionDays:  "audit_retention_days",
+	AutoAdoptEnabled:    "auto_adopt_enabled",
 	Version:             "version",
 }
 

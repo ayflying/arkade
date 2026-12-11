@@ -334,6 +334,7 @@ func registerAll(reg *Registry, rt runtime.Runtime, composeMgr *compose.Manager,
 	reg.AddCloser(pullMgr.Close)
 	reg.Register(envelope.MethodComposeRebuild, newComposeRebuildHandler(composeMgr))
 	reg.Register(envelope.MethodComposeRemove, newComposeRemoveHandler(composeMgr))
+	reg.Register(envelope.MethodComposeUnmanage, newComposeUnmanageHandler(composeMgr))
 	reg.Register(envelope.MethodComposeBackup, newComposeBackupHandler(composeMgr))
 	reg.Register(envelope.MethodComposeBackupList, newComposeBackupListHandler(composeMgr))
 	reg.Register(envelope.MethodComposeBackupDelete, newComposeBackupDeleteHandler(composeMgr))

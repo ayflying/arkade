@@ -226,6 +226,31 @@ func newComposeRemoveHandler(mgr *compose.Manager) Handler {
 	}
 }
 
+// newComposeUnmanageHandler 处理 compose.unmanage。
+//
+// 只清理 Agent 工作区副本，绝不执行 docker compose down/stop/rm。
+func newComposeUnmanageHandler(mgr *compose.Manager) Handler {
+	return func(ctx context.Context, payload []byte) (any, error) {
+		p, err := decodeComposeOp(payload)
+		if err != nil {
+			return nil, err
+		}
+		name, nerr := normalizeComposeName(p.Name)
+		if nerr != nil {
+			return nil, nerr
+		}
+		res, err := mgr.Unmanage(ctx, name)
+		if err != nil {
+			return nil, badRequestf("%v", err)
+		}
+		return envelope.ComposeOpResult{
+			Name:   name,
+			Status: compose.StatusUnknown,
+			Output: res.Output,
+		}, nil
+	}
+}
+
 // newComposeLogsHandler 处理 compose.logs。
 func newComposeLogsHandler(mgr *compose.Manager) Handler {
 	return func(ctx context.Context, payload []byte) (any, error) {

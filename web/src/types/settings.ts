@@ -27,5 +27,7 @@ export interface SystemSettings {
      * 删除更早的记录，删除不可恢复。
      */
     audit_retention_days: number;
+    /** 是否开启后台自动扫描并接管外部 Compose 编排（关闭后仍可手动查看或登记） */
+    auto_adopt_enabled: boolean;
     version: number;
 }

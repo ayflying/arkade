@@ -35,6 +35,7 @@ import type {
   StackLogsResponse,
   StackPsResponse,
   StackSummary,
+  UnmanageStackResponse,
   UpdateStackRequest,
   UpdateStackResponse
 } from '@/types/stack'
@@ -348,6 +349,17 @@ export async function deleteStack(
   // 始终显式传：让请求本身就能看出用户的意图，不靠后端默认值兜底
   const query = `?remove_volumes=${removeVolumes ? 'true' : 'false'}`
   return httpDelete<DeleteStackResponse>(`${stackPath(agentId, name)}${query}`)
+}
+
+/**
+ * 解除编排纳管：只从 Arkade 管理记录中移出并清理工作区副本，
+ * 绝不停止、重启或删除运行中的容器、网络和数据卷，并阻止后台再次自动接管。
+ */
+export async function unmanageStack(
+  agentId: string,
+  name: string
+): Promise<UnmanageStackResponse> {
+  return httpPost<UnmanageStackResponse>(`${stackPath(agentId, name)}/unmanage`, {})
 }
 
 /** 查看编排内容器（ps） */

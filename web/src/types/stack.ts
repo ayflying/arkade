@@ -237,6 +237,14 @@ export interface DeleteStackResponse {
   config_hash?: string
 }
 
+/** POST /api/agents/{id}/stacks/{name}/unmanage 响应 */
+export interface UnmanageStackResponse {
+  name: string
+  unmanaged: boolean
+  workspace_cleaned: boolean
+  sync_hint?: string
+}
+
 /**
  * POST /api/agents/{id}/stacks/import-preview 请求体。
  *
