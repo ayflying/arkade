@@ -33,14 +33,11 @@ const breakdown = computed(() => {
 let listController: AbortController | undefined
 let expiryTimer: ReturnType<typeof setTimeout> | undefined
 
-function pickDefaultTrendAgent(list: Agent[]): void {
-  if (list.length === 0) {
+function syncTrendAgent(list: Agent[]): void {
+  // 默认空字符串代表「全部服务器」聚合曲线；仅在已选单机被删除时回退为全部。
+  if (trendAgentId.value && !list.some((a) => a.id === trendAgentId.value)) {
     trendAgentId.value = ''
-    return
   }
-  if (trendAgentId.value && list.some((a) => a.id === trendAgentId.value)) return
-  const firstOnline = list.find((a) => a.status === 'online' && a.disabled !== true)
-  trendAgentId.value = (firstOnline ?? list[0]).id
 }
 
 function handleSelectTrend(agentId: string): void {
@@ -70,7 +67,7 @@ async function refresh(): Promise<void> {
     if (controller.signal.aborted) return
     receivedAt.value = Date.now()
     agents.value = list
-    pickDefaultTrendAgent(list)
+    syncTrendAgent(list)
     updateClock()
     errorText.value = ''
   } catch (err) {

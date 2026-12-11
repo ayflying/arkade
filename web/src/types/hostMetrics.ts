@@ -1,5 +1,5 @@
 /**
- * 宿主机每小时历史资源与流量监控契约（对应 GET /api/agents/{id}/host-metrics/history）。
+ * 宿主机每小时历史资源与流量监控契约（对应 GET /api/host-metrics/history 与 GET /api/agents/{id}/host-metrics/history）。
  *
  * 所有指标均允许缺失（undefined/null）：表示该整点小时没有对应指标采样，
  * 折线图据此断线，绝不把「未采集」伪装成 0。
@@ -27,7 +27,10 @@ export interface HostMetricPoint {
 }
 
 export interface HostMetricHistory {
+  /** 为空字符串表示「全部可访问服务器」聚合视图 */
   agent_id: string
+  /** 参与本次查询的服务器台数 */
+  agent_count?: number
   from: number
   to: number
   bucket_seconds: number

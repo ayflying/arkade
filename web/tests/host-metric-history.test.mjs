@@ -76,6 +76,20 @@ test('按小时速率换算单小时数据量并汇总统计（缺失值保持 n
   assert.equal(empty.avgCpuPercent, null)
 })
 
+test('仪表盘每小时曲线默认展示全部服务器并保留单机切换能力', () => {
+  const overviewSrc = readFileSync(new URL('../src/views/OverviewView.vue', import.meta.url), 'utf8')
+  assert.match(overviewSrc, /const trendAgentId = ref\(''\)/)
+  assert.doesNotMatch(overviewSrc, /pickDefaultTrendAgent/)
+
+  const panelSrc = readFileSync(new URL('../src/components/overview/HostMetricHistoryPanel.vue', import.meta.url), 'utf8')
+  assert.match(panelSrc, /全部服务器/)
+  assert.match(panelSrc, /getAllHostMetricHistory/)
+  assert.match(panelSrc, /:value="props\.activeAgentId"/)
+
+  const apiSrc = readFileSync(new URL('../src/api/hostMetrics.ts', import.meta.url), 'utf8')
+  assert.match(apiSrc, /\/host-metrics\/history/)
+})
+
 test('仪表盘历史曲线相关 Vue 组件可真实编译通过', () => {
   const files = [
     'components/overview/HostMetricHistoryPanel.vue',

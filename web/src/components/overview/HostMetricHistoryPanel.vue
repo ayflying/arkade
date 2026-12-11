@@ -12,7 +12,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { NAlert, NButton, NButtonGroup, NDatePicker, NSelect, NSpin, NTag } from 'naive-ui'
 import TimeSeriesChart from '@/components/chart/TimeSeriesChart.vue'
 import type { ChartSeries } from '@/components/chart/TimeSeriesChart.vue'
-import { getAgentHostMetricHistory } from '@/api/hostMetrics'
+import { getAgentHostMetricHistory, getAllHostMetricHistory } from '@/api/hostMetrics'
 import type { Agent } from '@/types/agent'
 import { ApiError } from '@/types/api'
 import type { HostMetricHistory, HostMetricRangePreset } from '@/types/hostMetrics'
@@ -60,16 +60,16 @@ const loading = ref(false)
 const errorText = ref('')
 let controller: AbortController | null = null
 
-const agentOptions = computed(() =>
-  props.agents.map((a) => ({
+const agentOptions = computed(() => [
+  {
+    label: `全部服务器（${props.agents.length} 台）`,
+    value: ''
+  },
+  ...props.agents.map((a) => ({
     label: `${agentDisplayName(a)}${a.status === 'online' ? '' : '（离线）'}`,
     value: a.id
   }))
-)
-
-const currentAgent = computed(() =>
-  props.agents.find((a) => a.id === props.activeAgentId) ?? null
-)
+])
 
 function isDateDisabled(tsMs: number): boolean {
   const nowMs = Date.now()
@@ -93,11 +93,11 @@ function currentWindow(): { from: number; to: number } | null {
 }
 
 async function fetchHistory(): Promise<void> {
-  const agentId = props.activeAgentId
-  if (!agentId) {
+  if (props.agents.length === 0) {
     data.value = null
     return
   }
+  const agentId = props.activeAgentId
   const win = currentWindow()
   if (!win) return
 
@@ -107,11 +107,14 @@ async function fetchHistory(): Promise<void> {
   loading.value = true
   errorText.value = ''
   try {
-    const res = await getAgentHostMetricHistory(agentId, {
+    const query = {
       from: win.from,
       to: win.to,
       signal: next.signal
-    })
+    }
+    const res = agentId
+      ? await getAgentHostMetricHistory(agentId, query)
+      : await getAllHostMetricHistory(query)
     if (next.signal.aborted) return
     data.value = res
   } catch (err) {
@@ -150,13 +153,13 @@ function resetZoom(): void {
 
 watch(
   () => props.activeAgentId,
-  (id) => {
+  () => {
     zoomWindow.value = null
     if (!customRange.value) {
       const win = presetRangeWindow('24h')
       customRange.value = [win.from * 1000, win.to * 1000]
     }
-    if (id) void fetchHistory()
+    if (props.agents.length > 0) void fetchHistory()
   },
   { immediate: true }
 )
@@ -253,10 +256,10 @@ const emptyHint = '该时间段暂无每小时历史记录（节点上线后系�
           class="history-panel__agent-select"
           size="small"
           filterable
-          :value="props.activeAgentId || null"
+          :value="props.activeAgentId"
           :options="agentOptions"
-          placeholder="选择服务器"
-          @update:value="(v: string) => emit('update:activeAgentId', v)"
+          placeholder="全部服务器"
+          @update:value="(v: string | null) => emit('update:activeAgentId', v ?? '')"
         />
         <n-tag v-if="data" size="small" :bordered="false" type="info">
           按小时聚合 · 最多 {{ data.retention_days || HOST_HISTORY_MAX_DAYS }} 天
@@ -329,7 +332,7 @@ const emptyHint = '该时间段暂无每小时历史记录（节点上线后系�
         <span class="summary-chip__label">已采样小时数</span>
         <strong class="summary-chip__value">
           {{ summary.sampledHours }} 小时
-          <span v-if="currentAgent" class="summary-chip__sub">
+          <span v-if="data" class="summary-chip__sub">
             · {{ formatAbsoluteTime(chartFrom) }} ~ {{ formatAbsoluteTime(chartTo) }}
           </span>
         </strong>

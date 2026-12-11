@@ -9,6 +9,12 @@ type HostMetricsHistoryReq struct {
 	To      string `json:"-" in:"query" name:"to"`
 }
 
+type AllHostMetricsHistoryReq struct {
+	g.Meta `path:"/api/host-metrics/history" method:"get" tags:"Agents" summary:"全部可访问宿主机每小时资源历史聚合"`
+	From   string `json:"-" in:"query" name:"from"`
+	To     string `json:"-" in:"query" name:"to"`
+}
+
 type HostMetricPointView struct {
 	At                 int64    `json:"at"`
 	SampleCount        int      `json:"sample_count"`
@@ -31,6 +37,7 @@ type HostMetricPointView struct {
 
 type HostMetricsHistoryRes struct {
 	AgentID       string                `json:"agent_id"`
+	AgentCount    int                   `json:"agent_count,omitempty"`
 	From          int64                 `json:"from"`
 	To            int64                 `json:"to"`
 	BucketSeconds int64                 `json:"bucket_seconds"`

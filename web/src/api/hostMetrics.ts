@@ -7,13 +7,7 @@ export interface HostMetricHistoryQuery {
   signal?: AbortSignal
 }
 
-/**
- * 读取指定服务器的每小时宿主机资源与流量历史（默认 24 小时，最多 30 天）。
- */
-export async function getAgentHostMetricHistory(
-  agentId: string,
-  query: HostMetricHistoryQuery = {}
-): Promise<HostMetricHistory> {
+function buildHostMetricHistoryQueryString(query: HostMetricHistoryQuery): string {
   const params = new URLSearchParams()
   if (typeof query.from === 'number' && Number.isFinite(query.from) && query.from > 0) {
     params.set('from', String(Math.floor(query.from)))
@@ -22,6 +16,26 @@ export async function getAgentHostMetricHistory(
     params.set('to', String(Math.floor(query.to)))
   }
   const qs = params.toString()
-  const path = `/agents/${encodeURIComponent(agentId)}/host-metrics/history${qs ? `?${qs}` : ''}`
+  return qs ? `?${qs}` : ''
+}
+
+/**
+ * 读取全部可访问服务器的每小时宿主机资源与流量聚合历史（默认 24 小时，最多 30 天）。
+ */
+export async function getAllHostMetricHistory(
+  query: HostMetricHistoryQuery = {}
+): Promise<HostMetricHistory> {
+  const path = `/host-metrics/history${buildHostMetricHistoryQueryString(query)}`
+  return httpGet<HostMetricHistory>(path, { signal: query.signal, cache: 'no-store' })
+}
+
+/**
+ * 读取指定服务器的每小时宿主机资源与流量历史（默认 24 小时，最多 30 天）。
+ */
+export async function getAgentHostMetricHistory(
+  agentId: string,
+  query: HostMetricHistoryQuery = {}
+): Promise<HostMetricHistory> {
+  const path = `/agents/${encodeURIComponent(agentId)}/host-metrics/history${buildHostMetricHistoryQueryString(query)}`
   return httpGet<HostMetricHistory>(path, { signal: query.signal, cache: 'no-store' })
 }

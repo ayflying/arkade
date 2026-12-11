@@ -3,8 +3,10 @@ package store
 import (
 	"context"
 	"math"
+	"strings"
 
 	"arkade/protocol/envelope"
+	"github.com/gogf/gf/v2/database/gdb"
 	"github.com/gogf/gf/v2/errors/gerror"
 )
 
@@ -170,17 +172,237 @@ ON CONFLICT (agent_id, bucket_at) DO UPDATE SET
 	return nil
 }
 
-// ListHostMetricSamples 按小时桶升序查询指定服务器的历史监控数据。
-func (d *DB) ListHostMetricSamples(ctx context.Context, agentID string, fromBucket, toUnix int64) ([]HostMetricBucket, error) {
-	rows, err := d.gdb.GetAll(ctx, `
-SELECT
+const hostMetricSampleColumns = `
     bucket_at, sample_count,
     cpu_sum, cpu_count, cpu_max,
     mem_percent_sum, mem_used_bytes, mem_total_bytes, mem_count,
     disk_percent_sum, disk_used_bytes, disk_total_bytes, disk_count,
     load1_sum, load_count,
     net_rx_sum, net_tx_sum, net_count, net_rx_max, net_tx_max,
-    disk_read_sum, disk_write_sum, disk_io_count
+    disk_read_sum, disk_write_sum, disk_io_count`
+
+type rawHostMetricRow struct {
+	bucketAt       int64
+	sampleCount    int
+	cpuSum         float64
+	cpuCount       int
+	cpuMax         float64
+	memPercentSum  float64
+	memUsedBytes   int64
+	memTotalBytes  int64
+	memCount       int
+	diskPercentSum float64
+	diskUsedBytes  int64
+	diskTotalBytes int64
+	diskCount      int
+	load1Sum       float64
+	loadCount      int
+	netRxSum       float64
+	netTxSum       float64
+	netCount       int
+	netRxMax       float64
+	netTxMax       float64
+	diskReadSum    float64
+	diskWriteSum   float64
+	diskIOCount    int
+}
+
+func scanHostMetricRawRows(rows gdb.Result) []rawHostMetricRow {
+	out := make([]rawHostMetricRow, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, rawHostMetricRow{
+			bucketAt:       r["bucket_at"].Int64(),
+			sampleCount:    r["sample_count"].Int(),
+			cpuSum:         r["cpu_sum"].Float64(),
+			cpuCount:       r["cpu_count"].Int(),
+			cpuMax:         r["cpu_max"].Float64(),
+			memPercentSum:  r["mem_percent_sum"].Float64(),
+			memUsedBytes:   r["mem_used_bytes"].Int64(),
+			memTotalBytes:  r["mem_total_bytes"].Int64(),
+			memCount:       r["mem_count"].Int(),
+			diskPercentSum: r["disk_percent_sum"].Float64(),
+			diskUsedBytes:  r["disk_used_bytes"].Int64(),
+			diskTotalBytes: r["disk_total_bytes"].Int64(),
+			diskCount:      r["disk_count"].Int(),
+			load1Sum:       r["load1_sum"].Float64(),
+			loadCount:      r["load_count"].Int(),
+			netRxSum:       r["net_rx_sum"].Float64(),
+			netTxSum:       r["net_tx_sum"].Float64(),
+			netCount:       r["net_count"].Int(),
+			netRxMax:       r["net_rx_max"].Float64(),
+			netTxMax:       r["net_tx_max"].Float64(),
+			diskReadSum:    r["disk_read_sum"].Float64(),
+			diskWriteSum:   r["disk_write_sum"].Float64(),
+			diskIOCount:    r["disk_io_count"].Int(),
+		})
+	}
+	return out
+}
+
+// aggregateHostMetricRows 按 bucket_at 升序将一台或多台服务器的小时桶记录汇总为统一曲线点。
+//
+// 汇总语义：
+// - 流量/读写类（网络收发、磁盘读写）：按各节点小时均值求和，反映所选范围的总吞吐；网络峰值同样求和保证峰值不小于均值；
+// - 使用率类（CPU/内存/磁盘）：CPU 取采样加权均值与全局峰值，内存与磁盘优先按各节点容量加权平均（单节点时与原值完全一致）；
+// - 缺失指标保持 nil，不在某小时无采样时补 0。
+func aggregateHostMetricRows(rows []rawHostMetricRow) []HostMetricBucket {
+	if len(rows) == 0 {
+		return []HostMetricBucket{}
+	}
+	out := make([]HostMetricBucket, 0, len(rows))
+	for i := 0; i < len(rows); {
+		bucketAt := rows[i].bucketAt
+		j := i + 1
+		for j < len(rows) && rows[j].bucketAt == bucketAt {
+			j++
+		}
+		out = append(out, mergeHourBucketGroup(bucketAt, rows[i:j]))
+		i = j
+	}
+	return out
+}
+
+func mergeHourBucketGroup(bucketAt int64, group []rawHostMetricRow) HostMetricBucket {
+	b := HostMetricBucket{At: bucketAt}
+
+	var (
+		cpuSum         float64
+		cpuCount       int
+		cpuMax         float64
+		hasCPU         bool
+		memPctSum      float64
+		memCount       int
+		memUsedSum     int64
+		memTotalSum    int64
+		memWeightedPct float64
+		memWeightTotal int64
+		diskPctSum     float64
+		diskCount      int
+		diskUsedSum    int64
+		diskTotalSum   int64
+		diskWeighted   float64
+		diskWeightTot  int64
+		load1Sum       float64
+		loadCount      int
+		netRxAvgSum    float64
+		netTxAvgSum    float64
+		netRxMaxSum    float64
+		netTxMaxSum    float64
+		hasNet         bool
+		diskReadSum    float64
+		diskWriteSum   float64
+		hasDiskIO      bool
+	)
+
+	for _, r := range group {
+		b.SampleCount += r.sampleCount
+		if r.cpuCount > 0 {
+			cpuSum += r.cpuSum
+			cpuCount += r.cpuCount
+			if !hasCPU || r.cpuMax > cpuMax {
+				cpuMax = r.cpuMax
+				hasCPU = true
+			}
+		}
+		if r.memCount > 0 {
+			memPctSum += r.memPercentSum
+			memCount += r.memCount
+			memUsedSum += r.memUsedBytes
+			memTotalSum += r.memTotalBytes
+			if r.memTotalBytes > 0 {
+				nodeAvg := r.memPercentSum / float64(r.memCount)
+				memWeightedPct += nodeAvg * float64(r.memTotalBytes)
+				memWeightTotal += r.memTotalBytes
+			}
+		}
+		if r.diskCount > 0 {
+			diskPctSum += r.diskPercentSum
+			diskCount += r.diskCount
+			diskUsedSum += r.diskUsedBytes
+			diskTotalSum += r.diskTotalBytes
+			if r.diskTotalBytes > 0 {
+				nodeAvg := r.diskPercentSum / float64(r.diskCount)
+				diskWeighted += nodeAvg * float64(r.diskTotalBytes)
+				diskWeightTot += r.diskTotalBytes
+			}
+		}
+		if r.loadCount > 0 {
+			load1Sum += r.load1Sum
+			loadCount += r.loadCount
+		}
+		if r.netCount > 0 {
+			netRxAvgSum += r.netRxSum / float64(r.netCount)
+			netTxAvgSum += r.netTxSum / float64(r.netCount)
+			netRxMaxSum += r.netRxMax
+			netTxMaxSum += r.netTxMax
+			hasNet = true
+		}
+		if r.diskIOCount > 0 {
+			diskReadSum += r.diskReadSum / float64(r.diskIOCount)
+			diskWriteSum += r.diskWriteSum / float64(r.diskIOCount)
+			hasDiskIO = true
+		}
+	}
+
+	if cpuCount > 0 {
+		avg := cpuSum / float64(cpuCount)
+		maxV := cpuMax
+		b.CPUPercent = &avg
+		b.CPUMaxPercent = &maxV
+	}
+	if memCount > 0 {
+		var avg float64
+		if memWeightTotal > 0 {
+			avg = memWeightedPct / float64(memWeightTotal)
+		} else {
+			avg = memPctSum / float64(memCount)
+		}
+		used := memUsedSum
+		total := memTotalSum
+		b.MemoryPercent = &avg
+		b.MemoryUsedBytes = &used
+		b.MemoryTotalBytes = &total
+	}
+	if diskCount > 0 {
+		var avg float64
+		if diskWeightTot > 0 {
+			avg = diskWeighted / float64(diskWeightTot)
+		} else {
+			avg = diskPctSum / float64(diskCount)
+		}
+		used := diskUsedSum
+		total := diskTotalSum
+		b.DiskPercent = &avg
+		b.DiskUsedBytes = &used
+		b.DiskTotalBytes = &total
+	}
+	if loadCount > 0 {
+		avg := load1Sum / float64(loadCount)
+		b.Load1m = &avg
+	}
+	if hasNet {
+		rx := netRxAvgSum
+		tx := netTxAvgSum
+		rxMax := netRxMaxSum
+		txMax := netTxMaxSum
+		b.NetworkRxPerSecond = &rx
+		b.NetworkTxPerSecond = &tx
+		b.NetworkRxMax = &rxMax
+		b.NetworkTxMax = &txMax
+	}
+	if hasDiskIO {
+		rd := diskReadSum
+		wr := diskWriteSum
+		b.DiskReadPerSecond = &rd
+		b.DiskWritePerSecond = &wr
+	}
+	return b
+}
+
+// ListHostMetricSamples 按小时桶升序查询指定服务器的历史监控数据。
+func (d *DB) ListHostMetricSamples(ctx context.Context, agentID string, fromBucket, toUnix int64) ([]HostMetricBucket, error) {
+	rows, err := d.gdb.GetAll(ctx, `
+SELECT`+hostMetricSampleColumns+`
 FROM host_metric_samples
 WHERE agent_id = ?
   AND bucket_at >= ?
@@ -190,58 +412,51 @@ ORDER BY bucket_at ASC
 	if err != nil {
 		return nil, gerror.Wrap(err, "查询宿主机每小时监控历史失败")
 	}
+	return aggregateHostMetricRows(scanHostMetricRawRows(rows)), nil
+}
 
-	out := make([]HostMetricBucket, 0, len(rows))
-	for _, r := range rows {
-		b := HostMetricBucket{
-			At:          r["bucket_at"].Int64(),
-			SampleCount: r["sample_count"].Int(),
+// ListHostMetricSamplesByAgents 按小时桶升序查询并聚合多台服务器的历史监控数据。
+// 当仅传入 1 台服务器时直接走单机索引查询，避免无谓的 IN 拼接。
+func (d *DB) ListHostMetricSamplesByAgents(ctx context.Context, agentIDs []string, fromBucket, toUnix int64) ([]HostMetricBucket, error) {
+	unique := make([]string, 0, len(agentIDs))
+	seen := make(map[string]struct{}, len(agentIDs))
+	for _, id := range agentIDs {
+		id = strings.TrimSpace(id)
+		if id == "" {
+			continue
 		}
-		if c := r["cpu_count"].Int(); c > 0 {
-			avg := r["cpu_sum"].Float64() / float64(c)
-			maxV := r["cpu_max"].Float64()
-			b.CPUPercent = &avg
-			b.CPUMaxPercent = &maxV
+		if _, ok := seen[id]; ok {
+			continue
 		}
-		if c := r["mem_count"].Int(); c > 0 {
-			avg := r["mem_percent_sum"].Float64() / float64(c)
-			used := r["mem_used_bytes"].Int64()
-			total := r["mem_total_bytes"].Int64()
-			b.MemoryPercent = &avg
-			b.MemoryUsedBytes = &used
-			b.MemoryTotalBytes = &total
-		}
-		if c := r["disk_count"].Int(); c > 0 {
-			avg := r["disk_percent_sum"].Float64() / float64(c)
-			used := r["disk_used_bytes"].Int64()
-			total := r["disk_total_bytes"].Int64()
-			b.DiskPercent = &avg
-			b.DiskUsedBytes = &used
-			b.DiskTotalBytes = &total
-		}
-		if c := r["load_count"].Int(); c > 0 {
-			avg := r["load1_sum"].Float64() / float64(c)
-			b.Load1m = &avg
-		}
-		if c := r["net_count"].Int(); c > 0 {
-			rx := r["net_rx_sum"].Float64() / float64(c)
-			tx := r["net_tx_sum"].Float64() / float64(c)
-			rxMax := r["net_rx_max"].Float64()
-			txMax := r["net_tx_max"].Float64()
-			b.NetworkRxPerSecond = &rx
-			b.NetworkTxPerSecond = &tx
-			b.NetworkRxMax = &rxMax
-			b.NetworkTxMax = &txMax
-		}
-		if c := r["disk_io_count"].Int(); c > 0 {
-			rd := r["disk_read_sum"].Float64() / float64(c)
-			wr := r["disk_write_sum"].Float64() / float64(c)
-			b.DiskReadPerSecond = &rd
-			b.DiskWritePerSecond = &wr
-		}
-		out = append(out, b)
+		seen[id] = struct{}{}
+		unique = append(unique, id)
 	}
-	return out, nil
+	if len(unique) == 0 {
+		return []HostMetricBucket{}, nil
+	}
+	if len(unique) == 1 {
+		return d.ListHostMetricSamples(ctx, unique[0], fromBucket, toUnix)
+	}
+
+	placeholders := strings.TrimRight(strings.Repeat("?,", len(unique)), ",")
+	args := make([]any, 0, len(unique)+2)
+	for _, id := range unique {
+		args = append(args, id)
+	}
+	args = append(args, fromBucket, toUnix)
+
+	rows, err := d.gdb.GetAll(ctx, `
+SELECT`+hostMetricSampleColumns+`
+FROM host_metric_samples
+WHERE agent_id IN (`+placeholders+`)
+  AND bucket_at >= ?
+  AND bucket_at <= ?
+ORDER BY bucket_at ASC, agent_id ASC
+`, args...)
+	if err != nil {
+		return nil, gerror.Wrap(err, "查询全部宿主机每小时监控历史失败")
+	}
+	return aggregateHostMetricRows(scanHostMetricRawRows(rows)), nil
 }
 
 // PruneHostMetricSamples 清理早于 beforeUnix 的宿主机小时桶数据。

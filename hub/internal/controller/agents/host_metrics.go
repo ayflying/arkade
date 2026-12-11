@@ -7,6 +7,7 @@ import (
 	"time"
 
 	api "arkade/hub/api/agents/v1"
+	"arkade/hub/internal/controller"
 	"arkade/hub/internal/store"
 	"arkade/hub/internal/user"
 	"github.com/gogf/gf/v2/net/ghttp"
@@ -58,22 +59,13 @@ func parseHostHistoryWindow(rawFrom, rawTo string, now int64) (from, to int64, e
 	return from, to, nil
 }
 
-// HostMetricsHistory 查询指定服务器的每小时宿主机资源历史（默认 24 小时，最多 30 天）。
-func (c *Controller) HostMetricsHistory(ctx context.Context, r *api.HostMetricsHistoryReq) (*api.HostMetricsHistoryRes, error) {
-	if err := c.access().Require(ctx, r.AgentID, user.PermView); err != nil {
-		return nil, err
-	}
-	now := time.Now().Unix()
-	from, to, err := parseHostHistoryWindow(r.From, r.To, now)
-	if err != nil {
-		return nil, err
-	}
-	fromBucket := store.HostMetricHourFloor(from)
-	buckets, err := c.d.DB.ListHostMetricSamples(ctx, r.AgentID, fromBucket, to)
-	if err != nil {
-		return nil, internal("查询宿主机资源历史失败", err)
-	}
-
+func buildHostMetricsHistoryRes(
+	ctx context.Context,
+	agentID string,
+	agentCount int,
+	from, to int64,
+	buckets []store.HostMetricBucket,
+) *api.HostMetricsHistoryRes {
 	points := make([]api.HostMetricPointView, 0, len(buckets))
 	for _, b := range buckets {
 		points = append(points, api.HostMetricPointView{
@@ -100,11 +92,60 @@ func (c *Controller) HostMetricsHistory(ctx context.Context, r *api.HostMetricsH
 		req.Response.Header().Set("Cache-Control", "no-store")
 	}
 	return &api.HostMetricsHistoryRes{
-		AgentID:       r.AgentID,
+		AgentID:       agentID,
+		AgentCount:    agentCount,
 		From:          from,
 		To:            to,
 		BucketSeconds: store.HostMetricBucketSeconds,
 		RetentionDays: store.HostMetricRetentionDays,
 		Points:        points,
-	}, nil
+	}
+}
+
+// HostMetricsHistory 查询指定服务器的每小时宿主机资源历史（默认 24 小时，最多 30 天）。
+func (c *Controller) HostMetricsHistory(ctx context.Context, r *api.HostMetricsHistoryReq) (*api.HostMetricsHistoryRes, error) {
+	if err := c.access().Require(ctx, r.AgentID, user.PermView); err != nil {
+		return nil, err
+	}
+	now := time.Now().Unix()
+	from, to, err := parseHostHistoryWindow(r.From, r.To, now)
+	if err != nil {
+		return nil, err
+	}
+	fromBucket := store.HostMetricHourFloor(from)
+	buckets, err := c.d.DB.ListHostMetricSamples(ctx, r.AgentID, fromBucket, to)
+	if err != nil {
+		return nil, internal("查询宿主机资源历史失败", err)
+	}
+	return buildHostMetricsHistoryRes(ctx, r.AgentID, 1, from, to, buckets), nil
+}
+
+// AllHostMetricsHistory 查询当前用户有权查看的全部服务器的每小时资源聚合历史（默认 24 小时，最多 30 天）。
+func (c *Controller) AllHostMetricsHistory(ctx context.Context, r *api.AllHostMetricsHistoryReq) (*api.HostMetricsHistoryRes, error) {
+	u, err := c.currentUser(ctx)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now().Unix()
+	from, to, err := parseHostHistoryWindow(r.From, r.To, now)
+	if err != nil {
+		return nil, err
+	}
+	records, err := c.d.DB.ListAgents(ctx)
+	if err != nil {
+		return nil, internal("查询服务器列表失败", err)
+	}
+	grants := c.access().Grants(ctx, u)
+	allowedIDs := make([]string, 0, len(records))
+	for _, rec := range records {
+		if controller.CanAccess(u, grants, rec.ID, user.PermView) {
+			allowedIDs = append(allowedIDs, rec.ID)
+		}
+	}
+	fromBucket := store.HostMetricHourFloor(from)
+	buckets, err := c.d.DB.ListHostMetricSamplesByAgents(ctx, allowedIDs, fromBucket, to)
+	if err != nil {
+		return nil, internal("查询全部宿主机资源历史失败", err)
+	}
+	return buildHostMetricsHistoryRes(ctx, "", len(allowedIDs), from, to, buckets), nil
 }
