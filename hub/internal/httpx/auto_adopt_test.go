@@ -13,6 +13,7 @@ import (
 
 type autoBackendFake struct {
 	calls       []string
+	projects    []envelope.ComposeProjectSummary
 	content     string
 	envContent  string
 	adoptedEnv  string
@@ -25,7 +26,21 @@ type autoBackendFake struct {
 
 func (f *autoBackendFake) ComposeList(context.Context, string) (envelope.ComposeListResult, *agentlink.ConnError) {
 	f.calls = append(f.calls, "list")
+	if len(f.projects) > 0 {
+		return envelope.ComposeListResult{Projects: f.projects}, nil
+	}
 	return envelope.ComposeListResult{External: []envelope.ComposeProjectSummary{{Name: "auto-test"}}}, nil
+}
+func (f *autoBackendFake) ComposeConfigRead(_ context.Context, _ string, p envelope.ComposeConfigReadPayload) (envelope.ComposeConfigReadResult, *agentlink.ConnError) {
+	f.calls = append(f.calls, "config_read")
+	return envelope.ComposeConfigReadResult{
+		Name:       p.Name,
+		Exists:     true,
+		Content:    f.content,
+		EnvContent: f.envContent,
+		HasEnv:     strings.TrimSpace(f.envContent) != "",
+		ConfigHash: composeProjectHash(f.content, f.envContent),
+	}, nil
 }
 func (f *autoBackendFake) ComposeSource(context.Context, string, string) (envelope.ComposeSourceResult, *agentlink.ConnError) {
 	f.calls = append(f.calls, "source")
@@ -270,5 +285,62 @@ func TestAutoAdoptRespectsGlobalSettingAndMarkSkipped(t *testing.T) {
 	a.scan(ctx, "test-agent")
 	if _, err := e.db.GetComposeStack(ctx, "test-agent", "auto-test"); err != nil {
 		t.Fatalf("重试扫描后应恢复自动接管，实际失败: %v", err)
+	}
+}
+
+// TestAutoAdoptSyncsManagedLiveChanges 验证已纳管编排在服务器上被直接修改文件后，
+// 后台扫描自动拉回最新 compose.yml 与 .env 到 Hub，且即使全局关闭外部项目自动接管依然生效。
+func TestAutoAdoptSyncsManagedLiveChanges(t *testing.T) {
+	e := newTestEnv(t)
+	ctx := context.Background()
+
+	oldContent := "services:\n  web:\n    image: nginx:1.25\n"
+	oldEnv := "PORT=80\n"
+	now := time.Now().UTC().Add(-time.Minute)
+	if err := e.db.CreateComposeStack(ctx, store.ComposeStack{
+		ID:         "stk-sync-1",
+		AgentID:    "test-agent",
+		Name:       "live-app",
+		Content:    oldContent,
+		EnvContent: oldEnv,
+		ConfigHash: composeProjectHash(oldContent, oldEnv),
+		Version:    1,
+		CreatedAt:  now,
+		UpdatedAt:  now,
+		SyncedAt:   now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 关闭外部自动接管，验证已纳管编排的服务器变更仍能自动同步回 Hub。
+	s, err := e.db.GetSystemSettings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.AutoAdoptEnabled = false
+	if err := e.db.UpdateSystemSettings(ctx, s, s.Version); err != nil {
+		t.Fatal(err)
+	}
+
+	newContent := "services:\n  web:\n    image: nginx:1.27\n"
+	newEnv := "PORT=8080\n"
+	newHash := composeProjectHash(newContent, newEnv)
+	f := &autoBackendFake{
+		projects:   []envelope.ComposeProjectSummary{{Name: "live-app", Status: "running", ConfigHash: newHash}},
+		content:    newContent,
+		envContent: newEnv,
+	}
+	a := newAutoAdopter(e.db, f, nil)
+	a.scan(ctx, "test-agent")
+
+	got, err := e.db.GetComposeStack(ctx, "test-agent", "live-app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Content != newContent || got.EnvContent != newEnv || got.ConfigHash != newHash {
+		t.Fatalf("服务器修改后的配置未自动同步到 Hub: got=%+v", got)
+	}
+	if got.Version != 2 || got.SyncedAt.IsZero() {
+		t.Fatalf("同步后版本号或 synced_at 异常: version=%d syncedAt=%v", got.Version, got.SyncedAt)
 	}
 }

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
-import { NAlert, NButton, NSpin } from 'naive-ui'
+import { onMounted, ref, watch } from 'vue'
+import { NAlert, NButton, NSpin, NTooltip } from 'naive-ui'
 import CodeEditor from '@/components/common/CodeEditor.vue'
 import StackEnvEditor from './StackEnvEditor.vue'
 import StackOperationModal from './StackOperationModal.vue'
@@ -8,7 +8,14 @@ import StackDriftDiffModal from './StackDriftDiffModal.vue'
 import StackRevisionsDrawer from './StackRevisionsDrawer.vue'
 import { useManagedStackConfig } from '@/composables/useManagedStackConfig'
 import { decideDeployRequest } from '@/utils/stackDeployRequest'
-const props = defineProps<{ agentId: string; stackName: string; online?: boolean }>()
+const props = defineProps<{
+  agentId: string
+  stackName: string
+  online?: boolean
+  /** 父级详情刷新后若检测到服务器自动同步产生了新版本，无本地未保存草稿时自动拉取最新配置 */
+  stackVersion?: number
+  driftBlockReason?: string | null
+}>()
 const emit = defineEmits<{ changed: [] }>()
 const config = useManagedStackConfig(props.agentId, props.stackName, () => emit('changed'))
 const driftShow = ref(false)
@@ -18,6 +25,15 @@ function reloadAfterChange(): void {
   emit('changed')
 }
 onMounted(() => { void config.load() })
+watch(
+  () => props.stackVersion,
+  (nextVer, prevVer) => {
+    if (typeof nextVer !== 'number' || nextVer === prevVer || !config.loaded.value) return
+    if (nextVer === config.version.value) return
+    if (config.dirty.value || config.saving.value || config.deployInFlight.value) return
+    void config.load()
+  }
+)
 
 /**
  * 部署任务结束后：
@@ -105,7 +121,18 @@ function openDeployModal(): void {
           <template v-if="!config.savedPendingDeploy.value"> · 版本 v{{ config.activeVersion.value }}</template>
         </div>
         <div class="config-panel__tools">
-          <n-button size="tiny" :disabled="online === false" @click="driftShow = true">与线上对比</n-button>
+          <n-tooltip :disabled="!props.driftBlockReason">
+            <template #trigger>
+              <n-button
+                size="tiny"
+                :disabled="online === false || Boolean(props.driftBlockReason)"
+                @click="driftShow = true"
+              >
+                与线上对比
+              </n-button>
+            </template>
+            {{ props.driftBlockReason }}
+          </n-tooltip>
           <n-button size="tiny" @click="revisionsShow = true">历史版本</n-button>
         </div>
       </div>

@@ -23,6 +23,7 @@ import (
 //   - 结论落库（auto_adopt_states），进程重启不会把失败项全部重扫一遍。
 type autoAdoptBackend interface {
 	ComposeList(context.Context, string) (envelope.ComposeListResult, *agentlink.ConnError)
+	ComposeConfigRead(context.Context, string, envelope.ComposeConfigReadPayload) (envelope.ComposeConfigReadResult, *agentlink.ConnError)
 	ComposeSource(context.Context, string, string) (envelope.ComposeSourceResult, *agentlink.ConnError)
 	ComposePreview(context.Context, string, envelope.ComposePreviewPayload) (envelope.ComposePreviewResult, *agentlink.ConnError)
 	ComposeAdopt(context.Context, string, envelope.ComposeAdoptPayload) (envelope.ComposeAdoptResult, *agentlink.ConnError)
@@ -171,20 +172,40 @@ func (a *autoAdopter) close() {
 func (a *autoAdopter) scan(parent context.Context, agent string) {
 	ctx, cancel := context.WithTimeout(parent, 3*time.Minute)
 	defer cancel()
-	if !a.enabled(ctx) {
+	adoptEnabled := a.enabled(ctx)
+	records, e := a.db.ListComposeStacks(ctx, agent)
+	if e != nil {
+		return
+	}
+	// 全局自动接管关闭且该服务器下没有已纳管编排时，跳过全部远端读取。
+	if !adoptEnabled && len(records) == 0 {
 		return
 	}
 	list, err := a.ops.ComposeList(ctx, agent)
 	if err != nil {
 		return
 	}
-	records, e := a.db.ListComposeStacks(ctx, agent)
-	if e != nil {
-		return
-	}
 	known := make(map[string]store.ComposeStack, len(records))
 	for _, r := range records {
 		known[r.Name] = r
+	}
+
+	// 1. 已纳管编排：若服务器本地文件发生变更（哈希变化且 Hub 侧无未下发保存），自动拉回同步到 Hub。
+	//    ComposeConfigRead 是 Agent 侧轻量本地文件读取，不创建任何 helper 容器。
+	for _, p := range list.Projects {
+		if ctx.Err() != nil {
+			return
+		}
+		if r, ok := known[p.Name]; ok && compose.ShouldAutoSyncLive(r, p.ConfigHash) {
+			if updated, synced := compose.SyncLiveFromAgent(ctx, a.db, a.ops, nil, agent, r); synced {
+				known[p.Name] = updated
+			}
+		}
+	}
+
+	// 2. 外部未纳管项目：仅在全局自动接管开启时扫描并接管。
+	if !adoptEnabled {
+		return
 	}
 	// 一次取出该 Agent 的全部扫描结论：逐个查库会让每轮产生 N 次查询。
 	// 读失败按"没有任何结论"处理——最坏情况只是多扫一轮，不会误判成已接管。

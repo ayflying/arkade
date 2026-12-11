@@ -55,6 +55,7 @@ const SOURCE_LABELS: Record<string, string> = {
   create: '创建',
   update: '保存',
   deploy: '保存并部署',
+  auto_sync: '自动同步',
   drift_adopt: '漂移同步',
   rollback: '版本回滚',
   backup_restore: '备份恢复',

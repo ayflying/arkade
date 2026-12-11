@@ -38,6 +38,9 @@ func (c *Controller) List(ctx context.Context, r *api.ListReq) (*api.ListRes, er
 		if p, ok := remote[rec.Name]; ok {
 			rp = &p
 		}
+		if rp != nil && c.d.Ops != nil && comp.ShouldAutoSyncLive(rec, rp.ConfigHash) {
+			rec, _ = comp.SyncLiveFromAgent(ctx, c.d.DB, c.d.Ops, c.d.Log, r.AgentID, rec)
+		}
 		v := comp.StackViewOf(rec, rp)
 		c.syncHint(rec, &v)
 		out.Stacks = append(out.Stacks, v)
@@ -103,6 +106,9 @@ func (c *Controller) Detail(ctx context.Context, r *api.DetailReq) (*api.DetailR
 				}
 			}
 		}
+		if rp != nil && c.d.Ops != nil && comp.ShouldAutoSyncLive(rec, rp.ConfigHash) {
+			rec, _ = comp.SyncLiveFromAgent(ctx, c.d.DB, c.d.Ops, c.d.Log, r.AgentID, rec)
+		}
 		v = comp.StackViewOf(rec, rp)
 		c.syncHint(rec, &v)
 	}
@@ -126,6 +132,9 @@ func (c *Controller) Config(ctx context.Context, r *api.ConfigReq) (*api.ConfigR
 	rec, e := c.d.DB.GetComposeStack(ctx, r.AgentID, r.Name)
 	if e != nil {
 		return nil, c.storeError(e, "编排不存在")
+	}
+	if c.d.Ops != nil && comp.CanAutoSyncLive(rec) {
+		rec, _ = comp.SyncLiveFromAgent(ctx, c.d.DB, c.d.Ops, c.d.Log, r.AgentID, rec)
 	}
 	secret(ctx)
 	return &api.ConfigRes{

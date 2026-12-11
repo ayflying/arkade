@@ -95,9 +95,6 @@ async function refresh(silent = false): Promise<void> {
  */
 const isOnline = computed<boolean>(() => (loaded.value ? agentOnlineFromApi.value : storeOnline.value))
 
-/** 有漂移的编排数量：>0 时顶部给醒目汇总 */
-const driftCount = computed(() => stacks.value.filter((s) => s.drift).length)
-
 /**
  * 统一表的行数据：已纳管与外部项目按名称合并。
  *
@@ -166,14 +163,13 @@ watch(agentId, () => {
 
 const subtitle = computed(() => {
   if (!loaded.value) return '正在加载编排…'
-  const driftText = driftCount.value > 0 ? `，${driftCount.value} 个存在配置漂移` : ''
   // 未登记单独说明：它们不在 Arkade 的管理范围内，混进总数会误导
   const unregText = stats.value.unregistered > 0 ? `，${stats.value.unregistered} 个未登记` : ''
   const unsyncText = stats.value.unsynced > 0 ? `，${stats.value.unsynced} 个未同步` : ''
   // 搜索时补一句命中数：总数仍报全量，避免用户以为编排丢了
   const query = keyword.value.trim()
   const matchText = query !== '' ? `；匹配「${query}」的 ${filteredRows.value.length} 个` : ''
-  return `${displayName.value} · ${stats.value.total} 个编排（运行中 ${stats.value.running} 个）${unregText}${unsyncText}${driftText}${matchText}`
+  return `${displayName.value} · ${stats.value.total} 个编排（运行中 ${stats.value.running} 个）${unregText}${unsyncText}${matchText}`
 })
 
 /** 进入详情：所有行都走同一个详情页（统一的编排入口） */
@@ -259,14 +255,6 @@ onMounted(() => {
     <div v-if="loaded && !isOnline" class="stack-page__alert">
       <n-alert type="warning" :bordered="false" title="服务器离线">
         以下编排信息来自 Hub 数据库，可能不是服务器上的实时状态。服务器恢复在线后请刷新。
-      </n-alert>
-    </div>
-
-    <!-- 漂移汇总：有漂移时始终在顶部亮出来，不指望用户自己逐行看 -->
-    <div v-if="driftCount > 0" class="stack-page__alert">
-      <n-alert type="warning" :bordered="false" title="检测到配置漂移">
-        有 {{ driftCount }} 个编排的 compose.yml 与 Hub 记录不一致，通常是因为有人直接在服务器上修改了文件。
-        在 Hub 上编辑保存会覆盖那些改动，请先确认线上真实配置。
       </n-alert>
     </div>
 

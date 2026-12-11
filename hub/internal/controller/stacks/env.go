@@ -19,6 +19,9 @@ func (c *Controller) GetEnv(ctx context.Context, r *api.GetEnvReq) (*api.GetEnvR
 	if err != nil {
 		return nil, c.storeError(err, "编排不存在")
 	}
+	if c.d.Ops != nil && comp.CanAutoSyncLive(rec) {
+		rec, _ = comp.SyncLiveFromAgent(ctx, c.d.DB, c.d.Ops, c.d.Log, r.AgentID, rec)
+	}
 	keys, err := comp.ListEnvKeys(rec.EnvContent)
 	if err != nil {
 		return nil, controller.Failure("bad_request", err.Error())

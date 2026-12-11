@@ -71,12 +71,20 @@ assert.equal(calls[4].url, '/agents/ag%2F1/stacks/my%20stack/revisions/2/rollbac
 assert.deepEqual(calls[4].body, { current_version: 5, deploy: true })
 
 // 验证抽屉将「当前激活历史版本 activeVersion」与「乐观锁 currentVersion」分离：
-// 回滚后在目标历史版本上显示「当前」，不新建重复版本。
+// 回滚后在目标历史版本上显示「当前」，不新建重复版本；并识别自动同步来源。
 const drawerSrc = readFileSync(resolve(root, 'src/components/stack/StackRevisionsDrawer.vue'), 'utf8')
 assert.match(drawerSrc, /activeVersion\.value = res\.active_version \?\? res\.current_version/)
 assert.match(drawerSrc, /v-if="detail\.version !== activeVersion"/)
 assert.match(drawerSrc, /:old-label="`当前 v\$\{activeVersion\}`"/)
 assert.match(drawerSrc, /await loadList\(targetVer\)/)
+assert.match(drawerSrc, /auto_sync:\s*'自动同步'/)
+
+// 验证服务器修改编排文件改为自动同步后，编排列表与详情页不再弹出漂移提醒横幅。
+const stackListSrc = readFileSync(resolve(root, 'src/views/StackListView.vue'), 'utf8')
+assert.doesNotMatch(stackListSrc, /检测到配置漂移/)
+const stackDetailSrc = readFileSync(resolve(root, 'src/views/StackDetailView.vue'), 'utf8')
+assert.doesNotMatch(stackDetailSrc, /title="配置漂移"/)
+assert.match(stackDetailSrc, /:stack-version="managed\.version"/)
 
 delete globalThis.__REV_CALL__
 console.log('✓ Stack drift diff & revisions contract: 5 compiled SFCs and API routes/payloads passed')
