@@ -5,6 +5,7 @@ import { NAlert, NButton, NSkeleton, NTag } from 'naive-ui'
 import { listAgents } from '@/api/agents'
 import EmptyState from '@/components/common/EmptyState.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
+import HostMetricHistoryPanel from '@/components/overview/HostMetricHistoryPanel.vue'
 import ServerHealthCard from '@/components/overview/ServerHealthCard.vue'
 import { usePolling } from '@/composables/usePolling'
 import type { Agent } from '@/types/agent'
@@ -19,6 +20,8 @@ const receivedAt = ref(0)
 const now = ref(Date.now())
 const refreshing = ref(false)
 const errorText = ref('')
+const trendAgentId = ref('')
+const historyAnchor = ref<HTMLElement | null>(null)
 const rows = computed(() => (agents.value ?? [])
   .map((agent) => getAgentHealth(agent, now.value, receivedAt.value))
   .sort((a, b) => a.rank - b.rank || agentDisplayName(a.agent).localeCompare(agentDisplayName(b.agent), 'zh-CN') || a.agent.id.localeCompare(b.agent.id)))
@@ -29,6 +32,21 @@ const breakdown = computed(() => {
 })
 let listController: AbortController | undefined
 let expiryTimer: ReturnType<typeof setTimeout> | undefined
+
+function pickDefaultTrendAgent(list: Agent[]): void {
+  if (list.length === 0) {
+    trendAgentId.value = ''
+    return
+  }
+  if (trendAgentId.value && list.some((a) => a.id === trendAgentId.value)) return
+  const firstOnline = list.find((a) => a.status === 'online' && a.disabled !== true)
+  trendAgentId.value = (firstOnline ?? list[0]).id
+}
+
+function handleSelectTrend(agentId: string): void {
+  trendAgentId.value = agentId
+  historyAnchor.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
 
 // One local expiry timer, no extra network requests and no per-row timers.
 function updateClock(): void {
@@ -52,6 +70,7 @@ async function refresh(): Promise<void> {
     if (controller.signal.aborted) return
     receivedAt.value = Date.now()
     agents.value = list
+    pickDefaultTrendAgent(list)
     updateClock()
     errorText.value = ''
   } catch (err) {
@@ -119,9 +138,20 @@ onScopeDispose(() => {
             :key="row.agent.id"
             :row="row"
             :error-text="errorText"
+            :selected="row.agent.id === trendAgentId"
+            @select-trend="handleSelectTrend"
           />
         </ul>
       </section>
+
+      <div ref="historyAnchor">
+        <host-metric-history-panel
+          v-if="agents?.length"
+          :agents="agents"
+          :active-agent-id="trendAgentId"
+          @update:active-agent-id="trendAgentId = $event"
+        />
+      </div>
     </template>
   </div>
 </template>

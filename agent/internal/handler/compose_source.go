@@ -80,10 +80,13 @@ func newComposeSourceHandler(rt runtime.Runtime) Handler {
 		if data.Content != "" {
 			// 哈希覆盖 compose 正文与同目录环境变量文件；无 env 时与旧版哈希完全一致。
 			hash := compose.HashProject(data.Content, data.EnvContent)
-			scanBlockers := compose.ScanImportSafety(data.Content)
-			blockers := make([]string, 0, len(scanBlockers)+1)
-			for _, b := range scanBlockers {
-				blockers = append(blockers, b.String())
+			blockers := make([]string, 0, 2)
+			// 仅在需要复制到 Arkade 工作区时才拦截相对路径；若宿主机原路径在 Agent 容器内
+			// 同路径可读写，将原地直接纳管，基准目录不变，相对路径与 env_file 可正常保留。
+			if !data.InPlaceAccessible {
+				for _, b := range compose.ScanImportSafety(data.Content) {
+					blockers = append(blockers, b.String())
+				}
 			}
 			if data.EnvContent != "" {
 				if verr := compose.ValidateEnvContent(data.EnvContent); verr != nil {

@@ -22,14 +22,18 @@ package compose
 
 import (
 	"context"
+	"path/filepath"
 	"sort"
 	"strings"
 )
 
 // Compose 项目标签的固定键名（Docker 官方约定，不是我们的发明）。
 const (
-	labelComposeProject = "com.docker.compose.project"
-	labelComposeService = "com.docker.compose.service"
+	labelComposeProject     = "com.docker.compose.project"
+	labelComposeService     = "com.docker.compose.service"
+	labelComposeWorkingDir  = "com.docker.compose.project.working_dir"
+	labelComposeConfigFiles = "com.docker.compose.project.config_files"
+	labelComposeEnvFile     = "com.docker.compose.project.environment_file"
 	// labelComposeOneoff 标记 docker compose run 产生的一次性容器。
 	// 它们不属于项目主体（跑完就该消失），统计服务数时必须排除，
 	// 否则"1 个服务"的项目会因为跑过几次 run 而显示成 5 个服务。
@@ -50,6 +54,11 @@ type ExternalProject struct {
 	Running int
 	// Total 是容器总数（含已停止）。
 	Total int
+	// WorkingDir / ConfigFile / EnvFile 仅当该项目全部容器标签一致且指向单个配置文件时填充，
+	// 供原地接管判定使用（不影响外部列表展示）。
+	WorkingDir string
+	ConfigFile string
+	EnvFile    string
 }
 
 // Status 归并整体状态，取值与 Arkade 项目保持一致，
@@ -105,9 +114,14 @@ func DiscoverExternal(ctx context.Context, src containerLabelSource) ([]External
 
 	// 按项目名聚合。
 	type agg struct {
-		services map[string]struct{}
-		running  int
-		total    int
+		services     map[string]struct{}
+		running      int
+		total        int
+		metaInit     bool
+		metaConflict bool
+		wd           string
+		cf           string
+		ef           string
 	}
 	projects := map[string]*agg{}
 
@@ -134,6 +148,15 @@ func DiscoverExternal(ctx context.Context, src containerLabelSource) ([]External
 		if svc := strings.TrimSpace(c.Labels[labelComposeService]); svc != "" {
 			a.services[svc] = struct{}{}
 		}
+		wd := strings.TrimSpace(c.Labels[labelComposeWorkingDir])
+		cf := strings.TrimSpace(c.Labels[labelComposeConfigFiles])
+		ef := strings.TrimSpace(c.Labels[labelComposeEnvFile])
+		if !a.metaInit {
+			a.metaInit = true
+			a.wd, a.cf, a.ef = wd, cf, ef
+		} else if a.wd != wd || a.cf != cf || a.ef != ef {
+			a.metaConflict = true
+		}
 	}
 
 	out := make([]ExternalProject, 0, len(projects))
@@ -144,14 +167,76 @@ func DiscoverExternal(ctx context.Context, src containerLabelSource) ([]External
 		}
 		// 排序：map 遍历顺序随机，不排序会让前端列表每次刷新都在跳。
 		sort.Strings(services)
-		out = append(out, ExternalProject{
+		ep := ExternalProject{
 			Name:     name,
 			Services: services,
 			Running:  a.running,
 			Total:    a.total,
-		})
+		}
+		if !a.metaConflict {
+			ep.WorkingDir, ep.ConfigFile, ep.EnvFile = parseExternalSourceLabels(a.wd, a.cf, a.ef)
+		}
+		out = append(out, ep)
 	}
 	// 按名称排序，保证多个项目之间顺序稳定。
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil
+}
+
+// parseExternalSourceLabels 从单项目一致的容器标签中提取原地目录、单个编排文件与可选环境文件相对路径。
+// 任何多文件、越界或缺失都会返回空串，由调用方安全回退到复制工作区模式。
+func parseExternalSourceLabels(wd, cf, ef string) (workDir, configRel, envRel string) {
+	if wd == "" || cf == "" || !filepath.IsAbs(wd) {
+		return "", "", ""
+	}
+	cleanWD := filepath.Clean(wd)
+	var files []string
+	for _, part := range strings.Split(cf, ",") {
+		if p := strings.TrimSpace(part); p != "" {
+			files = append(files, p)
+		}
+	}
+	if len(files) != 1 {
+		return "", "", ""
+	}
+	cfgRel, ok := relInsideDir(cleanWD, files[0])
+	if !ok {
+		return "", "", ""
+	}
+	envRel = envFileName
+	if ef != "" {
+		var envFiles []string
+		for _, part := range strings.Split(ef, ",") {
+			if p := strings.TrimSpace(part); p != "" {
+				envFiles = append(envFiles, p)
+			}
+		}
+		if len(envFiles) != 1 {
+			return "", "", ""
+		}
+		rel, eok := relInsideDir(cleanWD, envFiles[0])
+		if !eok {
+			return "", "", ""
+		}
+		envRel = rel
+	}
+	return cleanWD, cfgRel, envRel
+}
+
+func relInsideDir(baseDir, rawPath string) (string, bool) {
+	p := strings.TrimSpace(rawPath)
+	if p == "" {
+		return "", false
+	}
+	var target string
+	if filepath.IsAbs(p) {
+		target = filepath.Clean(p)
+	} else {
+		target = filepath.Join(baseDir, p)
+	}
+	rel, err := filepath.Rel(baseDir, target)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", false
+	}
+	return rel, true
 }

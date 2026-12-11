@@ -19,8 +19,9 @@ import (
 // 设计原因：连接层不应该依赖具体存储实现，因此用接口隔开；
 // 本结构体只做「收到什么就写什么」的翻译，不含业务判断。
 type agentSink struct {
-	db  *store.DB
-	log *slog.Logger
+	db          *store.DB
+	log         *slog.Logger
+	hostMetrics *hostMetricsRecorder
 }
 
 // 编译期断言：agentSink 必须满足连接层声明的接口。
@@ -124,13 +125,15 @@ const DisabledAgentMessage = "该服务器已被管理员禁用，请联系管�
 // OnAgentHeartbeat 更新最后活跃时间与在线状态。
 // 心跳是最高频的消息，必须保持轻量：只做一次 UPDATE。
 func (s *agentSink) OnAgentHeartbeat(ctx context.Context, info envelope.HeartbeatPayload) {
+	now := time.Now()
 	at := info.At
 	if at == 0 {
-		at = time.Now().Unix()
+		at = now.Unix()
 	}
 	if err := s.db.UpdateAgentStatus(ctx, info.AgentID, "online", at); err != nil {
 		s.log.Warn("更新 Agent 心跳失败", "err", err, "agent_id", info.AgentID)
 	}
+	s.hostMetrics.Record(ctx, info.AgentID, info.HostMetrics, now)
 }
 
 // OnAgentSnapshot 处理重连后的全量快照。

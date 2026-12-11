@@ -61,23 +61,25 @@ type PrecheckFunc func(ctx context.Context, project, content, envContent string)
 // 没有任何"跳过"开关**：applier 为 nil 时就是真实校验，不用配置、
 // 不用环境变量，避免"某次部署忘了打开校验"这种静默降级。
 func (m *Manager) checkConfig(ctx context.Context, project, content, envContent string) PrecheckResult {
+	workDir := ""
+	if b, ok := m.ws.SourceBinding(project); ok {
+		workDir = b.Dir
+	}
+	return m.checkConfigInDir(ctx, project, workDir, content, envContent)
+}
+
+func (m *Manager) checkConfigInDir(ctx context.Context, project, workDir, content, envContent string) PrecheckResult {
 	if m.applier != nil {
 		return m.applier(ctx, project, content, envContent)
 	}
-	return m.precheckProject(ctx, project, content, envContent)
+	return m.precheckProjectInDir(ctx, project, workDir, content, envContent)
 }
 
-// precheckProject 在**临时目录**里验证一份配置能否被 compose 解析。
-//
-// 关键点：
-//   - 绝不在项目目录里试写：正式文件尚未更新，若先写再校验再回滚，
-//     中间那一瞬正是本项目"绝不允许半写"所禁止的状态；
-//   - 临时目录用完即删（defer），不残留可能含密钥的 .env；
-//   - 只执行 `config -q`，不执行 up，也不打印任何解析结果。
-//
-// project 名沿用目标项目名：compose 会用它做项目级别的校验
-// （例如项目名合法性），让校验结论与真实运行一致。
 func (m *Manager) precheckProject(ctx context.Context, project, content, envContent string) PrecheckResult {
+	return m.precheckProjectInDir(ctx, project, "", content, envContent)
+}
+
+func (m *Manager) precheckProjectInDir(ctx context.Context, project, workDir, content, envContent string) PrecheckResult {
 	tmpDir, err := os.MkdirTemp("", "arkade-precheck-")
 	if err != nil {
 		return PrecheckResult{Reason: "无法创建临时校验目录，已拒绝写入（避免落盘未校验的配置）"}
@@ -96,6 +98,7 @@ func (m *Manager) precheckProject(ctx context.Context, project, content, envCont
 	}
 
 	// 直接指定 -f 临时文件，不依赖工作目录，也不需要碰项目目录。
+	// 原地绑定项目额外传 --project-directory，让 compose 按原目录解析相对路径与 env_file。
 	r := *m.runner
 	r.Dir = tmpDir
 	r.EnvFile = ""
@@ -106,8 +109,13 @@ func (m *Manager) precheckProject(ctx context.Context, project, content, envCont
 	// 与将来真实运行时不同（真实运行会读 .env）。
 	r.EnvExcludeKeys = ParseEnvKeys(envContent)
 
+	args := make([]string, 0, 6)
+	if strings.TrimSpace(workDir) != "" {
+		args = append(args, "--project-directory", workDir)
+	}
+	args = append(args, "-f", cfgPath, "config", "-q")
 	// -q：只回报成功/失败，不打印展开后的配置。
-	res := r.Run(ctx, project, precheckTimeout(), "-f", cfgPath, "config", "-q")
+	res := r.Run(ctx, project, precheckTimeout(), args...)
 	if res.ExitCode == 0 && !res.TimedOut {
 		return PrecheckResult{OK: true}
 	}

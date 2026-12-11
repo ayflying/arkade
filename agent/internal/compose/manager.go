@@ -510,7 +510,10 @@ func (m *Manager) List(ctx context.Context) ([]ProjectStatus, error) {
 		var ps ProjectStatus
 		got := m.tryWithProject(p.Name, func() {
 			ps = ProjectStatus{Project: p}
-			cfgPath := composePathIn(p.Dir)
+			cfgPath, cerr := m.ws.ComposePath(p.Name)
+			if cerr != nil {
+				cfgPath = composePathIn(p.Dir)
+			}
 			ps.Hash = m.projectHashLocked(p.Name, cfgPath)
 			ps.Services = servicesFromConfig(cfgPath)
 			m.fillStatus(ctx, p.Name, cfgPath, &ps)
@@ -542,14 +545,17 @@ func (m *Manager) Status(ctx context.Context, name string) (ProjectStatus, error
 		if derr != nil {
 			return derr
 		}
-		info, statErr := os.Stat(filepath.Join(dir, composeFileName))
+		cfgPath, cerr := m.ws.ComposePath(n)
+		if cerr != nil {
+			return cerr
+		}
+		info, statErr := os.Stat(cfgPath)
 		if statErr != nil {
 			return fmt.Errorf("编排 %s 在本机不存在", n)
 		}
 		ps = ProjectStatus{Project: Project{
 			Name: n, Dir: dir, UpdatedAt: info.ModTime().UTC(), HasComposeFile: true,
 		}}
-		cfgPath := composePathIn(dir)
 		ps.Hash = m.projectHashLocked(n, cfgPath)
 		ps.Services = servicesFromConfig(cfgPath)
 		m.fillStatus(ctx, n, cfgPath, &ps)
@@ -604,6 +610,9 @@ func (m *Manager) runnerFor(name string) *Runner {
 	r := *m.runner
 	r.ProjectName = name
 
+	if b, ok := m.ws.SourceBinding(name); ok {
+		r.ConfigFile = filepath.Join(b.Dir, b.ConfigFile)
+	}
 	if p, err := m.ws.EnvPath(name); err == nil {
 		if _, statErr := os.Stat(p); statErr == nil {
 			r.EnvFile = p

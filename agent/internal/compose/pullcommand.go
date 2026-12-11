@@ -27,7 +27,7 @@ func (m *Manager) pullCommandDisplay(name string) string {
 	if dir, err := m.ws.ProjectDir(name); err == nil {
 		r.Dir = dir
 	}
-	argv := append([]string{r.binary()}, composeArgs(name, r.EnvFile, "pull")...)
+	argv := append([]string{r.binary()}, composeArgsWithFile(name, r.ConfigFile, r.EnvFile, "pull")...)
 	return shellQuoteArgv(argv)
 }
 

@@ -64,27 +64,32 @@ func (w *Workspace) backupsDir() string {
 	return filepath.Join(w.DataDir, "backups")
 }
 
-// ProjectDir 返回某个项目的目录。项目名非法时报错，绝不返回可疑路径。
+// ProjectDir 返回某个项目的实际工作目录。原地绑定项目返回外部原目录，否则返回 <data_dir>/stacks/<name>。
 func (w *Workspace) ProjectDir(name string) (string, error) {
-	n, err := cleanName(name)
-	if err != nil {
-		return "", err
+	if b, ok := w.SourceBinding(name); ok {
+		return b.Dir, nil
 	}
-	return w.safeJoin(w.stacksDir(), n)
+	return w.stackDir(name)
 }
 
-// ComposePath 返回某个项目的 compose.yml 绝对路径。
+// ComposePath 返回某个项目的编排文件绝对路径（原地绑定项目保留原文件名，如 docker-compose.yaml）。
 func (w *Workspace) ComposePath(name string) (string, error) {
-	dir, err := w.ProjectDir(name)
+	if b, ok := w.SourceBinding(name); ok {
+		return filepath.Join(b.Dir, b.ConfigFile), nil
+	}
+	dir, err := w.stackDir(name)
 	if err != nil {
 		return "", err
 	}
 	return filepath.Join(dir, composeFileName), nil
 }
 
-// EnvPath 返回某个项目的 .env 绝对路径（不保证文件存在）。
+// EnvPath 返回某个项目的环境变量文件绝对路径（不保证文件存在；原地绑定项目保留原环境文件名）。
 func (w *Workspace) EnvPath(name string) (string, error) {
-	dir, err := w.ProjectDir(name)
+	if b, ok := w.SourceBinding(name); ok {
+		return filepath.Join(b.Dir, b.EnvFile), nil
+	}
+	dir, err := w.stackDir(name)
 	if err != nil {
 		return "", err
 	}
@@ -134,15 +139,15 @@ func (w *Workspace) safeJoin(base, name string) (string, error) {
 //   - 权限 0644：编排文件不含密钥（密钥应放 .env 或 compose 的 secrets），
 //     需要被容器内的 compose 读取。
 func (w *Workspace) Write(name, content string) (string, error) {
-	dir, err := w.ProjectDir(name)
+	target, err := w.ComposePath(name)
 	if err != nil {
 		return "", err
 	}
+	dir := filepath.Dir(target)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", fmt.Errorf("创建编排目录失败: %w", err)
 	}
 
-	target := filepath.Join(dir, composeFileName)
 	tmp := target + ".tmp"
 	if err := os.WriteFile(tmp, []byte(content), 0o644); err != nil {
 		return "", fmt.Errorf("写入编排文件失败: %w", err)
@@ -215,16 +220,20 @@ func randomSuffix() string {
 // 先写 .env 而 compose.yml 失败，才更危险（新密钥配旧编排）；
 // 反过来 compose.yml 新而 .env 旧，至少下次下发会被哈希校验发现。
 func (w *Workspace) CommitProject(name, content, envContent string) (cfgPath, envPath string, err error) {
-	dir, err := w.ProjectDir(name)
+	cfgTarget, err := w.ComposePath(name)
 	if err != nil {
 		return "", "", err
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	envTarget, err := w.EnvPath(name)
+	if err != nil {
+		return "", "", err
+	}
+	if err := os.MkdirAll(filepath.Dir(cfgTarget), 0o755); err != nil {
 		return "", "", fmt.Errorf("创建编排目录失败: %w", err)
 	}
-
-	cfgTarget := filepath.Join(dir, composeFileName)
-	envTarget := filepath.Join(dir, envFileName)
+	if err := os.MkdirAll(filepath.Dir(envTarget), 0o755); err != nil {
+		return "", "", fmt.Errorf("创建环境变量目录失败: %w", err)
+	}
 
 	// 记录旧状态，供失败时回滚。"" 表示原本不存在。
 	// 旧 .env 不需要读取：它的语义是"被本次内容覆盖或删除"，
@@ -488,12 +497,20 @@ func (w *Workspace) List() ([]Project, error) {
 		if !IsValidName(name) {
 			continue
 		}
-		p := Project{Name: name, Dir: filepath.Join(base, name)}
-		if info, serr := os.Stat(filepath.Join(p.Dir, composeFileName)); serr == nil && !info.IsDir() {
+		dir, derr := w.ProjectDir(name)
+		if derr != nil {
+			continue
+		}
+		cfgPath, cerr := w.ComposePath(name)
+		if cerr != nil {
+			continue
+		}
+		p := Project{Name: name, Dir: dir}
+		if info, serr := os.Stat(cfgPath); serr == nil && !info.IsDir() {
 			p.HasComposeFile = true
 			p.UpdatedAt = info.ModTime().UTC()
 		} else if dinfo, derr := e.Info(); derr == nil {
-			// 没有 compose.yml 时用目录修改时间兜底，至少让界面有东西显示。
+			// 没有编排文件时用目录修改时间兜底，至少让界面有东西显示。
 			p.UpdatedAt = dinfo.ModTime().UTC()
 		}
 		out = append(out, p)
@@ -502,17 +519,10 @@ func (w *Workspace) List() ([]Project, error) {
 	return out, nil
 }
 
-// Remove 删除某个项目的目录及其全部内容。
+// Remove 删除某个项目在 Arkade 管理区中的目录及其内容。
 //
-// 危险：会删掉目录里的一切（包括用户手工放的 .env、build 产物）。
-// 调用方必须先执行 compose down，否则容器状态会残留。
+// 对于原地绑定的外部项目，只删除 <data_dir>/stacks/<name> 下的绑定元数据，
+// 绝不删除外部宿主机原目录（原目录中可能包含用户 ./data 等持久数据）。
 func (w *Workspace) Remove(name string) error {
-	dir, err := w.ProjectDir(name)
-	if err != nil {
-		return err
-	}
-	if err := os.RemoveAll(dir); err != nil {
-		return fmt.Errorf("删除编排目录失败: %w", err)
-	}
-	return nil
+	return w.Unbind(name)
 }

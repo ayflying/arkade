@@ -20,6 +20,11 @@ import { formatAbsoluteTime } from '@/utils/formatTime'
 const props = defineProps<{
   row: AgentHealthRow
   errorText: string
+  selected?: boolean
+}>()
+
+const emit = defineEmits<{
+  'select-trend': [agentId: string]
 }>()
 
 const displayName = computed(() => agentDisplayName(props.row.agent))
@@ -64,7 +69,14 @@ const fallbackMessage = computed(() => {
 </script>
 
 <template>
-  <li class="server-card" :class="{ 'server-card--danger': isDangerCard }" :data-state="props.row.state.key">
+  <li
+    class="server-card"
+    :class="{
+      'server-card--danger': isDangerCard,
+      'server-card--selected': props.selected === true
+    }"
+    :data-state="props.row.state.key"
+  >
     <header class="server-card__head">
       <div class="server-card__title-group">
         <router-link
@@ -77,6 +89,15 @@ const fallbackMessage = computed(() => {
         <span class="server-card__sub" :title="subtitle">[{{ subtitle }}]</span>
       </div>
       <div class="server-card__actions">
+        <button
+          type="button"
+          class="server-card__trend-btn"
+          :class="{ 'server-card__trend-btn--active': props.selected === true }"
+          title="查看该服务器的 24 小时–30 天每小时趋势曲线"
+          @click="emit('select-trend', props.row.agent.id)"
+        >
+          曲线
+        </button>
         <n-tag class="server-card__badge" :type="badgeType" size="small" :bordered="false">
           {{ badgeLabel }}
         </n-tag>
@@ -184,6 +205,30 @@ const fallbackMessage = computed(() => {
 .server-card:hover {
   border-color: var(--arkade-border-strong);
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04);
+}
+
+.server-card--selected {
+  border-color: var(--arkade-primary);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--arkade-primary) 26%, transparent);
+}
+
+.server-card__trend-btn {
+  padding: 2px 7px;
+  border-radius: 5px;
+  border: 1px solid var(--arkade-border-color);
+  background: transparent;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--arkade-text-secondary);
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.server-card__trend-btn:hover,
+.server-card__trend-btn--active {
+  color: var(--arkade-primary);
+  border-color: color-mix(in srgb, var(--arkade-primary) 45%, var(--arkade-border-color));
+  background: color-mix(in srgb, var(--arkade-primary) 8%, transparent);
 }
 
 .server-card--danger {

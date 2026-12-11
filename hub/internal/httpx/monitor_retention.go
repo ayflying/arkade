@@ -50,4 +50,9 @@ func pruneMonitorHistory(ctx context.Context, db *store.DB, log *slog.Logger, no
 	if err := db.PruneMonitorSamples(runSample, now.AddDate(0, 0, -store.MonitorSampleRetentionDays).Unix()); err != nil && ctx.Err() == nil {
 		log.Warn("清理容器资源历史失败")
 	}
+	runHost, stopHost := context.WithTimeout(ctx, 60*time.Second)
+	defer stopHost()
+	if err := db.PruneHostMetricSamples(runHost, now.AddDate(0, 0, -store.HostMetricRetentionDays).Unix()); err != nil && ctx.Err() == nil {
+		log.Warn("清理宿主机资源历史失败")
+	}
 }

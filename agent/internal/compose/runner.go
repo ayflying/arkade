@@ -74,6 +74,9 @@ type Runner struct {
 	//     看起来没问题，但这类隐式依赖在重构时最容易断）；
 	//   - 显式传路径让"哪个文件参与插值"是完全确定的，便于排查。
 	EnvFile string
+	// ConfigFile 是显式指定的编排文件绝对路径（仅原地绑定外部编排且文件名非默认时设置，如 docker-compose.yaml）。
+	// 为空时保持 compose 在 Dir 下自动读取 compose.yml 的既有行为。
+	ConfigFile string
 
 	// ProjectName 是这份 Runner 对应的编排项目名。
 	//
@@ -141,8 +144,15 @@ var ErrTimeout = errors.New("compose 命令执行超时")
 //
 // envFile 是项目 .env 的绝对路径（空表示没有），作为全局选项放在最前面。
 func composeArgs(project, envFile string, args ...string) []string {
-	out := make([]string, 0, len(args)+6)
+	return composeArgsWithFile(project, "", envFile, args...)
+}
+
+func composeArgsWithFile(project, configFile, envFile string, args ...string) []string {
+	out := make([]string, 0, len(args)+8)
 	out = append(out, "compose")
+	if strings.TrimSpace(configFile) != "" {
+		out = append(out, "-f", configFile)
+	}
 	if project != "" {
 		out = append(out, "--project-name", project)
 	}
@@ -171,7 +181,7 @@ func composeArgs(project, envFile string, args ...string) []string {
 // 因此 Run 保持 bytes.Buffer 直连 cmd.Stdout/Stderr 的原版形态，
 // 与 RunStream 只共享"参数/环境/超时"的构造逻辑（composeArgs / environ）。
 func (r *Runner) Run(ctx context.Context, project string, timeout time.Duration, args ...string) Result {
-	return r.runArgv(ctx, timeout, composeArgs(project, r.EnvFile, args...))
+	return r.runArgv(ctx, timeout, composeArgsWithFile(project, r.ConfigFile, r.EnvFile, args...))
 }
 
 // RunDocker 执行 **docker 本体**的子命令（不经过 compose）。
@@ -415,7 +425,7 @@ func (r *Runner) RunStream(ctx context.Context, project string, timeout time.Dur
 	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	argv := composeArgs(project, r.EnvFile, args...)
+	argv := composeArgsWithFile(project, r.ConfigFile, r.EnvFile, args...)
 	full := append([]string{r.binary()}, argv...)
 	cmd := exec.CommandContext(runCtx, full[0], argv...)
 	cmd.Dir = r.Dir

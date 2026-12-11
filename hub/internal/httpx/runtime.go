@@ -74,8 +74,9 @@ func NewApp(ctx context.Context, cfg config.Config, log *slog.Logger, version st
 		return nil, err
 	}
 
-	// 事件处理器：把 Agent 上报的心跳与快照落到数据库。
-	helloHandler := &agentSink{db: db, log: log}
+	// 事件处理器：把 Agent 上报的心跳与快照落到数据库；同时按分钟节流记录宿主机每小时监控桶。
+	hostMetricsRec := newHostMetricsRecorder(db, log)
+	helloHandler := &agentSink{db: db, log: log, hostMetrics: hostMetricsRec}
 
 	agentSrv := agentlink.NewServer(reg, cfg.Auth.AgentToken, version, helloHandler, log)
 	discovery, err := agentSrv.DiscoveryHandler(cfg.Server.AgentConnectPrefix)
@@ -181,7 +182,7 @@ func NewApp(ctx context.Context, cfg config.Config, log *slog.Logger, version st
 	backgroundClose = append(backgroundClose, backupSched.Shutdown)
 	backgroundClose = append(backgroundClose, startMonitorRetention(db, log))
 	if localExecutor != nil {
-		backgroundClose = append(backgroundClose, startLocalHeartbeat(db, localExecutor, reg, log, version))
+		backgroundClose = append(backgroundClose, startLocalHeartbeat(db, localExecutor, reg, hostMetricsRec, log, version))
 	}
 
 	// GoFrame 的 session/request 清理依赖 Start 初始化，不能只把未启动

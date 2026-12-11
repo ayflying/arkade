@@ -23,7 +23,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 )
 
@@ -78,7 +77,7 @@ func (m *Manager) previewLocked(ctx context.Context, n string, in PreviewInput) 
 	res := PreviewResult{Name: n}
 
 	// 事实：引擎与工作区两侧分别是否存在。
-	_, engineFound := m.findExternal(ctx, n)
+	ext, engineFound := m.findExternal(ctx, n)
 	res.EngineExists = engineFound
 	res.WorkspaceExists = m.ws.Exists(n)
 	switch {
@@ -93,10 +92,11 @@ func (m *Manager) previewLocked(ctx context.Context, n string, in PreviewInput) 
 	}
 	res.Discovered = res.EngineExists
 
-	if ext, ok := m.findExternal(ctx, n); ok {
+	if engineFound {
 		res.Running = ext.Running
 		res.Total = ext.Total
 	}
+	inPlaceBinding, canInPlace := m.inPlaceCandidate(ext)
 
 	// 结论逐步收紧，每条阻塞都说清"该怎么办"。
 	content := strings.TrimSpace(in.Content)
@@ -128,10 +128,13 @@ func (m *Manager) previewLocked(ctx context.Context, n string, in PreviewInput) 
 		}
 	}
 
-	// 安全扫描：相对路径与外部文件依赖。
+	// 安全扫描：仅复制到工作区时需要拦截相对路径与外部文件依赖；
+	// 若支持同路径原地绑定，基准目录不变，相对路径与 env_file 可直接保留。
 	if content != "" {
-		for _, b := range ScanImportSafety(content) {
-			res.Blockers = append(res.Blockers, b.String())
+		if !canInPlace {
+			for _, b := range ScanImportSafety(content) {
+				res.Blockers = append(res.Blockers, b.String())
+			}
 		}
 		if envGiven {
 			if err := ValidateEnvContent(in.EnvContent); err != nil {
@@ -140,7 +143,11 @@ func (m *Manager) previewLocked(ctx context.Context, n string, in PreviewInput) 
 		}
 		if len(res.Blockers) == 0 {
 			// 只有没有其它阻塞时才值得跑一次真实校验（它要起一个 compose 进程）。
-			pc := m.checkConfig(ctx, n, in.Content, in.EnvContent)
+			workDir := ""
+			if canInPlace {
+				workDir = inPlaceBinding.Dir
+			}
+			pc := m.checkConfigInDir(ctx, n, workDir, in.Content, in.EnvContent)
 			if !pc.OK {
 				res.Blockers = append(res.Blockers, pc.Reason)
 			}
@@ -150,8 +157,13 @@ func (m *Manager) previewLocked(ctx context.Context, n string, in PreviewInput) 
 
 	// 未纳管提示：让用户明白"导入"是在改变归属关系。
 	if res.EngineExists && !res.WorkspaceExists {
-		res.Warnings = append(res.Warnings,
-			"该编排当前由 Arkade 之外的方式管理；导入后仍不会自动改动它的容器")
+		if canInPlace {
+			res.Warnings = append(res.Warnings,
+				"检测到宿主机原编排路径在 Agent 内同路径可读写，将直接原地接管（保留原目录与原文件，不复制搬迁，且不改动运行中的容器）")
+		} else {
+			res.Warnings = append(res.Warnings,
+				"该编排当前由 Arkade 之外的方式管理；导入后仍不会自动改动它的容器")
+		}
 	}
 
 	res.CanImport = len(res.Blockers) == 0
@@ -224,10 +236,12 @@ func (m *Manager) adoptLocked(ctx context.Context, n string, in AdoptInput) (Ado
 	}
 
 	// 目标：引擎里有同名项目（否则没有可导入的对象）。
-	if _, ok := m.findExternal(ctx, n); !ok {
+	ext, ok := m.findExternal(ctx, n)
+	if !ok {
 		return AdoptResult{}, fmt.Errorf(
 			"引擎里没有名为 %q 的编排项目，没有可导入的对象", n)
 	}
+	inPlaceBinding, canInPlace := m.inPlaceCandidate(ext)
 
 	// 工作区冲突判定。
 	if m.ws.Exists(n) {
@@ -250,25 +264,52 @@ func (m *Manager) adoptLocked(ctx context.Context, n string, in AdoptInput) (Ado
 		}, nil
 	}
 
-	// 安全扫描必须在写盘前：相对路径的编排导入后行为会变，
-	// 不能"先导入再说"。
-	if blockers := ScanImportSafety(in.Content); len(blockers) > 0 {
-		msgs := make([]string, 0, len(blockers))
-		for _, b := range blockers {
-			msgs = append(msgs, b.String())
+	// 安全扫描必须在写盘前：仅复制到管理区时基准目录会改变，相对路径需要拦截；
+	// 原地绑定模式保持原工作目录不变，允许相对路径挂载与外部 env_file。
+	if !canInPlace {
+		if blockers := ScanImportSafety(in.Content); len(blockers) > 0 {
+			msgs := make([]string, 0, len(blockers))
+			for _, b := range blockers {
+				msgs = append(msgs, b.String())
+			}
+			return AdoptResult{}, fmt.Errorf("该编排包含导入后无法保证正确的引用，已拒绝导入：%s",
+				strings.Join(msgs, "；"))
 		}
-		return AdoptResult{}, fmt.Errorf("该编排包含导入后无法保证正确的引用，已拒绝导入：%s",
-			strings.Join(msgs, "；"))
 	}
 
 	// 落盘前让 compose 校验一遍（与 ApplyProject 同一套规则）：
 	// 导入一份解析不了的配置，会让这个项目之后所有命令都失败。
-	pc := m.checkConfig(ctx, n, in.Content, in.EnvContent)
+	workDir := ""
+	if canInPlace {
+		workDir = inPlaceBinding.Dir
+	}
+	pc := m.checkConfigInDir(ctx, n, workDir, in.Content, in.EnvContent)
 	if !pc.OK {
 		return AdoptResult{}, errors.New(pc.Reason)
 	}
 
-	// 只写管理区。用 CommitProject 保证 compose.yml 与 .env 一起提交，
+	if canInPlace {
+		// 原地接管：仅写入绑定元数据 .arkade-source.json，指向原编排目录与原文件名。
+		if err := m.ws.BindSource(n, inPlaceBinding); err != nil {
+			return AdoptResult{}, err
+		}
+		// 若待导入内容与原盘内容完全一致（如自动接管），无需覆盖原文件以保留 mtime/权限；
+		// 若用户在导入前编辑过内容，则原子写回原文件。
+		if same, serr := m.sameAsWorkspace(n, in.Content, in.EnvContent); serr != nil || !same {
+			if _, _, cerr := m.ws.CommitProject(n, in.Content, in.EnvContent); cerr != nil {
+				_ = m.ws.Unbind(n)
+				return AdoptResult{}, cerr
+			}
+		}
+		return AdoptResult{
+			Name:       n,
+			ConfigHash: localHash,
+			Adopted:    true,
+			EnvWritten: m.ws.EnvExists(n),
+		}, nil
+	}
+
+	// 回退到复制到管理区：用 CommitProject 保证 compose.yml 与 .env 一起提交，
 	// 不会留下半写状态。
 	_, envPath, cerr := m.ws.CommitProject(n, in.Content, in.EnvContent)
 	if cerr != nil {
@@ -281,6 +322,14 @@ func (m *Manager) adoptLocked(ctx context.Context, n string, in AdoptInput) (Ado
 		Adopted:    true,
 		EnvWritten: envPath != "",
 	}, nil
+}
+
+// inPlaceCandidate 判断给定外部项目是否满足"同路径原地绑定"条件。
+func (m *Manager) inPlaceCandidate(ext ExternalProject) (SourceBinding, bool) {
+	if ext.WorkingDir == "" || ext.ConfigFile == "" {
+		return SourceBinding{}, false
+	}
+	return m.ws.CanBindSource(ext.WorkingDir, ext.ConfigFile, ext.EnvFile)
 }
 
 // findExternal 在已发现的外部项目里查找指定名字。
@@ -335,5 +384,5 @@ func (m *Manager) workspaceProjectHash(name string) string {
 	if err != nil {
 		return ""
 	}
-	return m.projectHash(n, filepath.Join(filepath.Dir(cfgPath), composeFileName))
+	return m.projectHash(n, cfgPath)
 }

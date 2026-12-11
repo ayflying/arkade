@@ -51,7 +51,7 @@ func newLocalExecutor(ctx context.Context, cfg config.Config, db *store.DB, reg 
 	return executor, nil
 }
 
-func startLocalHeartbeat(db *store.DB, executor *embedded.Executor, reg *agentlink.Registry, log *slog.Logger, version string) func(context.Context) error {
+func startLocalHeartbeat(db *store.DB, executor *embedded.Executor, reg *agentlink.Registry, hostMetrics *hostMetricsRecorder, log *slog.Logger, version string) func(context.Context) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	collector := hostmetrics.NewCollector()
@@ -72,6 +72,7 @@ func startLocalHeartbeat(db *store.DB, executor *embedded.Executor, reg *agentli
 			}
 			stop()
 			record(runtimeOK, metrics)
+			hostMetrics.Record(ctx, store.LocalAgentID, metrics, time.Now())
 			if err == nil {
 				now := time.Now().Unix()
 				write, stopWrite := context.WithTimeout(ctx, 5*time.Second)

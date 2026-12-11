@@ -26,7 +26,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path"
+	"path/filepath"
 	"strings"
 )
 
@@ -105,6 +107,9 @@ func sourceBlocked(format string, args ...any) error {
 type ComposeSourceData struct {
 	Content    string
 	EnvContent string
+	// InPlaceAccessible 为 true 表示宿主机原路径在 Agent 容器内同路径可读写，
+	// 接管时可直接原地绑定而不复制文件，因此相对路径挂载与外部 env_file 无需阻塞。
+	InPlaceAccessible bool
 }
 
 // ComposeSourceWithEnvRuntime 是扩展能力：同时读回外部编排的 compose 文件与同目录环境变量文件。
@@ -171,6 +176,16 @@ func (e *engine) runComposeSourceWithEnv(ctx context.Context, name string, readS
 		return ComposeSourceData{}, err
 	}
 
+	// 同路径原地可读写快捷路径：若宿主机原编排目录已同路径挂载进 Agent 容器（例如宝塔
+	// /www/server/panel/data/compose），无需再起临时 helper 容器，直接安全读取并标记
+	// InPlaceAccessible=true，让后续接管直接原地绑定、放行相对路径挂载。
+	if data, ok, rerr := tryReadComposeSourceInPlace(workDir, configRel, envRel, envRequired); ok {
+		if rerr != nil {
+			return ComposeSourceData{}, rerr
+		}
+		return data, nil
+	}
+
 	reqJSON, err := json.Marshal(composeSourceRequest{
 		ConfigFile:  configRel,
 		EnvFile:     envRel,
@@ -221,6 +236,63 @@ func (e *engine) runComposeSourceWithEnv(ctx context.Context, name string, readS
 		envContent = string(envBytes)
 	}
 	return ComposeSourceData{Content: string(data), EnvContent: envContent}, nil
+}
+
+// tryReadComposeSourceInPlace 探测宿主机原编排路径是否在当前 Agent 进程内同路径可读写。
+// 仅当配置文件真实存在且可直接读写（非符号链接逃逸）时返回 ok=true，否则回退到 helper 容器。
+func tryReadComposeSourceInPlace(workDir, configRel, envRel string, envRequired bool) (ComposeSourceData, bool, error) {
+	if !filepath.IsAbs(workDir) {
+		return ComposeSourceData{}, false, nil
+	}
+	cfgPath := filepath.Join(workDir, filepath.FromSlash(configRel))
+	info, err := os.Lstat(cfgPath)
+	if err != nil || !info.Mode().IsRegular() {
+		return ComposeSourceData{}, false, nil
+	}
+	f, err := os.OpenFile(cfgPath, os.O_RDWR, 0)
+	if err != nil {
+		return ComposeSourceData{}, false, nil
+	}
+	_ = f.Close()
+
+	rawCfg, err := os.ReadFile(cfgPath)
+	if err != nil {
+		return ComposeSourceData{}, true, fmt.Errorf("直接读取原地编排文件失败: %w", err)
+	}
+	if len(rawCfg) > maxComposeSourceBytes {
+		return ComposeSourceData{}, true, errors.New("编排文件超过 1MB 上限")
+	}
+
+	var envContent string
+	if envRel != "" {
+		envPath := filepath.Join(workDir, filepath.FromSlash(envRel))
+		einfo, eerr := os.Lstat(envPath)
+		switch {
+		case eerr == nil && einfo.Mode().IsRegular():
+			rawEnv, rerr := os.ReadFile(envPath)
+			if rerr != nil {
+				return ComposeSourceData{}, true, fmt.Errorf("直接读取原地环境变量文件失败: %w", rerr)
+			}
+			if len(rawEnv) > maxComposeEnvBytes {
+				return ComposeSourceData{}, true, errors.New("环境变量文件超过 256KB 上限")
+			}
+			envContent = string(rawEnv)
+		case os.IsNotExist(eerr):
+			if envRequired {
+				return ComposeSourceData{}, true, &SourceBlockerError{Reason: "编排声明的环境变量文件不存在，无法读取完整配置"}
+			}
+		default:
+			if envRequired {
+				return ComposeSourceData{}, true, &SourceBlockerError{Reason: "编排声明的环境变量文件不可读取或不是常规文件"}
+			}
+		}
+	}
+
+	return ComposeSourceData{
+		Content:           string(rawCfg),
+		EnvContent:        envContent,
+		InPlaceAccessible: true,
+	}, true, nil
 }
 
 // readonlyBind 构造一个只读 bind 挂载，且**禁止** daemon 创建缺失目录。
