@@ -275,7 +275,7 @@ func (m *Manager) deployPull(ctx context.Context, n string, decls []serviceTag, 
 			return false
 		}
 		args := append([]string{"pull", "--"}, services...)
-		if res := m.runStream(ctx, n, TimeoutLong, quietSink(), args...); res.ExitCode != 0 {
+		if res := m.runStream(ctx, n, TimeoutPull, quietSink(), args...); res.ExitCode != 0 {
 			return false
 		}
 	}

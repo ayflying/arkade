@@ -32,6 +32,38 @@ func (p *PullManager) sweepLocked() {
 	}
 }
 
+// evictOldestFinishedLocked 在任务表满员时驱逐一条最久远的已结束任务，
+// 避免历史终态任务在 60 分钟 TTL 内占满名额而拒绝新操作；运行中的任务绝不被驱逐。
+func (p *PullManager) evictOldestFinishedLocked() bool {
+	var oldestID string
+	var oldestReq string
+	var oldestTask *PullTask
+	var oldestAt time.Time
+	for id, task := range p.byID {
+		task.mu.Lock()
+		fin := task.finishedAt
+		task.mu.Unlock()
+		if fin.IsZero() {
+			continue
+		}
+		if oldestTask == nil || fin.Before(oldestAt) {
+			oldestID = id
+			oldestReq = task.requestID
+			oldestTask = task
+			oldestAt = fin
+		}
+	}
+	if oldestTask == nil {
+		return false
+	}
+	oldestTask.cancel()
+	delete(p.byID, oldestID)
+	if oldestReq != "" {
+		delete(p.byRequest, oldestReq)
+	}
+	return true
+}
+
 // Sweep 清理过期任务（可被定时调用，也供测试直接触发）。
 func (p *PullManager) Sweep() {
 	p.mu.Lock()

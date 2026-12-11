@@ -327,7 +327,7 @@ func (m *Manager) Pull(ctx context.Context, name string) (Result, error) {
 		if err := m.requireExists(n); err != nil {
 			return Result{}, err
 		}
-		return m.run(ctx, n, TimeoutLong, "pull"), nil
+		return m.run(ctx, n, TimeoutPull, "pull"), nil
 	})
 }
 
@@ -349,7 +349,7 @@ func (m *Manager) Rebuild(ctx context.Context, name string) (Result, error) {
 			return Result{}, err
 		}
 
-		pull := m.run(ctx, n, TimeoutLong, "pull")
+		pull := m.run(ctx, n, TimeoutPull, "pull")
 		up := m.run(ctx, n, TimeoutLong, "up", "-d", "--force-recreate", "--remove-orphans")
 
 		combined := Result{

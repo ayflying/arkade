@@ -196,12 +196,72 @@ func (c *Controller) GetOperation(ctx context.Context, r *api.GetOperationReq) (
 	}
 	task, ce := c.d.Ops.ComposeOperationGet(ctx, r.AgentID, envelope.ComposeOperationGetPayload{TaskID: r.TaskID, After: after})
 	if ce != nil {
+		// Agent 内存中的任务已过 TTL 或进程重启导致 not_found 时：
+		// 若 Hub 数据库已记录终态，直接回退返回持久化的终态结论，避免把“已完成/已失败”误报为 404；
+		// 若尚未进入终态，则说明服务可能在执行期间重启，给出更明确的排查提示。
+		if ce.Code == envelope.CodeNotFound {
+			if op.Finalized {
+				fallbackTask, syncWarning := finalizedOperationFallback(op, after)
+				secret(ctx)
+				controller.Status(ctx, 200)
+				return &api.OperationRes{Task: &api.OperationTask{
+					ComposeOperationResult: fallbackTask,
+					StackVersion:           op.StackVersion,
+					RecordRemoved:          op.RecordRemoved,
+					SyncWarning:            syncWarning,
+				}}, nil
+			}
+			return nil, controller.Failure("not_found", "任务记录已不存在（执行期间服务可能已重启，实时进度已中断；请先检查容器状态后再决定是否重新执行）")
+		}
 		return nil, controller.ConnectionError(ce)
 	}
 	if task.Name != r.Name || task.TaskID != r.TaskID || task.Action != op.Action {
 		return nil, controller.Failure("not_found", "编排任务不存在")
 	}
 	return c.operationResponse(ctx, op, task, 200)
+}
+
+// finalizedOperationFallback 在 Agent 内存任务过期清理后，依据 Hub 已持久化的终态记录构造兜底响应。
+func finalizedOperationFallback(op store.ComposeOperation, after int64) (envelope.ComposeOperationResult, string) {
+	task := envelope.ComposeOperationResult{
+		TaskID:     op.TaskID,
+		Name:       op.Name,
+		Action:     op.Action,
+		NextCursor: after,
+		Truncated:  true,
+		Output:     []envelope.ComposeOperationEvent{},
+	}
+	syncWarning := ""
+	switch op.FinalError {
+	case "":
+		code := 0
+		task.Status = "succeeded"
+		task.ExitCode = &code
+		task.NextCursor = after + 1
+		task.Output = []envelope.ComposeOperationEvent{{
+			Seq:    after + 1,
+			Stream: "stage",
+			Text:   "任务已在服务器上执行完成，实时输出明细已过保留期，请以当前容器状态为准。",
+		}}
+	case "compose operation failed":
+		code := -1
+		task.Status = "failed"
+		task.ExitCode = &code
+		task.Error = "任务已在服务器上执行失败，实时日志已超过保留期或服务已重启"
+	default:
+		if op.Action == "remove" {
+			code := -1
+			task.Status = "failed"
+			task.ExitCode = &code
+			task.Error = "服务器执行已结束，但编排在这期间被改过，Hub 没有删除记录；请刷新确认后再重试"
+		} else {
+			code := 0
+			task.Status = "succeeded"
+			task.ExitCode = &code
+			syncWarning = "本次执行已完成，但编排配置在这期间又被保存或删除过，因此没有把它标记为「已同步」。请确认当前配置是否需要再部署一次。"
+		}
+	}
+	return task, syncWarning
 }
 func (c *Controller) operationResponse(ctx context.Context, op store.ComposeOperation, task envelope.ComposeOperationResult, status int) (*api.OperationRes, error) {
 	syncWarning := ""

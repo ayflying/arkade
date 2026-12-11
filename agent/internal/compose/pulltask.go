@@ -49,9 +49,9 @@ const (
 	MaxPullTasks = 32
 	// PullTaskTTL 是任务（尤其终态任务）的保留时长。
 	//
-	// 15 分钟：足够用户看清完整日志，又不会让内存长期占着
-	// （每任务最多 256KB 输出，32 个任务上限 8MB）。
-	PullTaskTTL = 15 * time.Minute
+	// 60 分钟：覆盖浏览器切后台休眠、短暂离席后再回来看完整日志的场景，
+	// 配合满员时优先淘汰最旧终态任务，既不会误拒新任务，内存上限仍封顶在 8MB（32 × 256KB）。
+	PullTaskTTL = 60 * time.Minute
 	// maxPullEvents 是单任务保留的最大行数。
 	maxPullEvents = 2000
 	// maxPullBytes 是单任务保留的最大输出字节数。
@@ -258,7 +258,7 @@ func (p *PullManager) StartOperation(spec OperationSpec, name, requestID string)
 
 	p.sweepLocked()
 
-	if len(p.byID) >= MaxPullTasks {
+	if len(p.byID) >= MaxPullTasks && !p.evictOldestFinishedLocked() {
 		p.mu.Unlock()
 		return PullSnapshot{}, ErrTooManyPullTasks
 	}
@@ -340,10 +340,28 @@ func (p *PullManager) GetPull(taskID string, after int64) (PullSnapshot, error) 
 // up 会先把新 spec 落盘再执行，所以命令运行时 .env 已是新的。
 // 这里在任务开始时建一个"惰性"redactor：每来一条输出就用当前快照脱敏，
 // 而快照在每次 command 事件前刷新。
+// taskTimeoutFor 返回不同动作的整任务超时预算：
+// 含大镜像拉取的 pull / deploy / rebuild 放宽到 TimeoutPull（30 分钟），
+// 测试通过修改 p.timeout 注入自定义短超时时保持原值不变。
+func (p *PullManager) taskTimeoutFor(action string) time.Duration {
+	if p.timeout > 0 && p.timeout != TimeoutLong {
+		return p.timeout
+	}
+	switch action {
+	case ActionPull, ActionDeploy, ActionRebuild:
+		return TimeoutPull
+	default:
+		if p.timeout > 0 {
+			return p.timeout
+		}
+		return TimeoutLong
+	}
+}
+
 func (p *PullManager) run(task *PullTask) {
 	defer task.cancel()
 
-	runCtx, cancel := context.WithTimeout(task.ctx, p.timeout)
+	runCtx, cancel := context.WithTimeout(task.ctx, p.taskTimeoutFor(task.action))
 	defer cancel()
 
 	sink := &taskSink{task: task}

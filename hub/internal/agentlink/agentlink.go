@@ -60,8 +60,8 @@ var (
 // 保证 Agent 先把明确的错误（比如 YAML 写错）报回来，而不是 Hub 先斩后奏。
 var slowMethodTimeouts = map[string]time.Duration{
 	envelope.MethodComposeUp:      11 * time.Minute,
-	envelope.MethodComposePull:    11 * time.Minute,
-	envelope.MethodComposeRebuild: 12 * time.Minute,
+	envelope.MethodComposePull:    31 * time.Minute,
+	envelope.MethodComposeRebuild: 32 * time.Minute,
 	envelope.MethodComposeDown:    2 * time.Minute,
 	envelope.MethodComposeRemove:        2 * time.Minute,
 	envelope.MethodComposeBackup:             5 * time.Minute,

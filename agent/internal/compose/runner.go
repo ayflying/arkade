@@ -33,9 +33,12 @@ import (
 
 // 命令超时档位。
 const (
-	// TimeoutLong 用于可能很慢的动作：pull / up / rebuild / down。
-	// 10 分钟是经验值：拉取大镜像加健康检查等待通常远小于它，
-	// 又能兜住"镜像仓库无响应"这类挂死场景。
+	// TimeoutPull 用于可能拉取大镜像或慢速外网下载的动作：pull / deploy（拉取阶段）/ rebuild（拉取阶段）。
+	// 30 分钟足以覆盖数百 MB~数 GB 的镜像在弱网环境下的完整下载，同时防止仓库假死永久占锁。
+	TimeoutPull = 30 * time.Minute
+	// TimeoutLong 用于常规启动与停止动作：up / down / stop / restart / backup。
+	// 10 分钟是经验值：启动容器加健康检查等待通常远小于它，
+	// 又能兜住异常挂死场景。
 	TimeoutLong = 10 * time.Minute
 	// TimeoutShort 用于轻量查询：ps / logs / version。
 	TimeoutShort = 30 * time.Second

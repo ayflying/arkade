@@ -27,6 +27,10 @@ func (m *operationWatchers) watch(d Deps, op store.ComposeOperation) {
 }
 
 // start keeps polling/finalization injectable without replacing the lifecycle logic.
+// operationWatchTimeout 略长于 Agent 侧最大任务时长（TimeoutPull = 30 分钟），
+// 确保大镜像拉取/更新部署完整跑完后 Hub 仍能把终态写入数据库。
+const operationWatchTimeout = 35 * time.Minute
+
 func (m *operationWatchers) start(op store.ComposeOperation, interval time.Duration,
 	pollTask func(context.Context, string, envelope.ComposeOperationGetPayload) (envelope.ComposeOperationResult, *agentlink.ConnError),
 	finalize func(context.Context, store.ComposeOperation, bool) (store.ComposeOperation, error)) {
@@ -51,7 +55,7 @@ func (m *operationWatchers) start(op store.ComposeOperation, interval time.Durat
 	go func() {
 		defer m.wg.Done()
 		defer func() { m.mu.Lock(); delete(m.active, key); m.mu.Unlock() }()
-		ctx, cancel := context.WithTimeout(parent, 12*time.Minute)
+		ctx, cancel := context.WithTimeout(parent, operationWatchTimeout)
 		defer cancel()
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
@@ -68,6 +72,10 @@ func (m *operationWatchers) start(op store.ComposeOperation, interval time.Durat
 			task, e := pollTask(poll, op.AgentID, envelope.ComposeOperationGetPayload{TaskID: op.TaskID, After: 1 << 62})
 			stop()
 			if e != nil {
+				// Agent 明确返回 not_found（进程重启或任务已清理）时无需继续空转 35 分钟。
+				if e.Code == envelope.CodeNotFound {
+					return
+				}
 				continue
 			}
 			if task.TaskID != op.TaskID || task.Name != op.Name || task.Action != op.Action {

@@ -266,7 +266,11 @@ export function useStackOperationTask(options: StackOperationRunnerOptions) {
   function describeReadError(err: unknown): string {
     const status = httpStatus(err)
     if (status === 403) return '没有权限查看该操作的执行日志。该操作需要服务器的操作权限。'
-    if (status === 404) return '任务记录已不存在（可能服务器重启或任务已被清理）。'
+    if (status === 404) {
+      const msg = err instanceof Error ? err.message.trim() : ''
+      if (msg && msg.includes('任务')) return msg
+      return '任务记录已不存在（执行期间服务可能已重启，或任务日志已过期清理；请先检查容器状态后再决定是否重试）。'
+    }
     if (status === 503) return '服务器当前不可达，正在重试读取任务状态。'
     return '连接中断，正在重试读取任务状态。'
   }
