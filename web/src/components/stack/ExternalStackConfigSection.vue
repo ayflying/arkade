@@ -2,13 +2,14 @@
 import { ref } from 'vue'
 import { NAlert, NButton } from 'naive-ui'
 import StackImportModal from './StackImportModal.vue'
+import StackEnvEditor from './StackEnvEditor.vue'
 import ExternalStackConfigPanel from '@/components/external/ExternalStackConfigPanel.vue'
 import ExternalStackCopyModal from '@/components/external/ExternalStackCopyModal.vue'
 import { useExternalStackConfigActions } from '@/composables/useExternalStackConfigActions'
 const props = defineProps<{ agentId: string; stackName: string; online: boolean }>()
 const importShow = ref(false)
 const emit = defineEmits<{ changed: [] }>()
-const { store, applying, preview, applyError, alreadyManaged, copyShow, copying, copyError, agentList, agentsLoading, editorContent, stackName, handleSaveDraft, handleApply, goManagedDetail, openCopy, handleCopy } = useExternalStackConfigActions(props, () => emit('changed'))
+const { store, applying, preview, applyError, alreadyManaged, copyShow, copying, copyError, agentList, agentsLoading, editorContent, editorEnvContent, stackName, handleSaveDraft, handleApply, goManagedDetail, openCopy, handleCopy } = useExternalStackConfigActions(props, () => emit('changed'))
 </script>
 <template>
   <section>
@@ -26,6 +27,10 @@ const { store, applying, preview, applyError, alreadyManaged, copyShow, copying,
             @save-draft="handleSaveDraft"
             @update:content="editorContent = $event"
           />
+
+          <div v-if="store.configReadable.value" class="ext-detail__env">
+            <stack-env-editor v-model="editorEnvContent" :disabled="applying" />
+          </div>
 
     <!-- 不依赖磁盘原文：复用列表页的粘贴、预检和确认流程。403 不提供入口。 -->
     <div v-if="store.configState.value === 'unreadable' || (store.configReadable.value && store.draftOnly.value)" class="ext-detail__actions">
@@ -128,6 +133,10 @@ const { store, applying, preview, applyError, alreadyManaged, copyShow, copying,
   font-size: 13px;
   font-weight: 600;
   color: var(--arkade-text-primary);
+}
+
+.ext-detail__env {
+  margin-top: 12px;
 }
 
 .ext-detail__actions {

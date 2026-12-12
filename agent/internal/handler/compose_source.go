@@ -84,7 +84,7 @@ func newComposeSourceHandler(rt runtime.Runtime) Handler {
 			// 仅在需要复制到 Arkade 工作区时才拦截相对路径；若宿主机原路径在 Agent 容器内
 			// 同路径可读写，将原地直接纳管，基准目录不变，相对路径与 env_file 可正常保留。
 			if !data.InPlaceAccessible {
-				for _, b := range compose.ScanImportSafety(data.Content) {
+				for _, b := range compose.ScanImportSafetyWithEnv(data.Content, data.EnvContent) {
 					blockers = append(blockers, b.String())
 				}
 			}

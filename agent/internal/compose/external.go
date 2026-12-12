@@ -22,6 +22,7 @@ package compose
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -174,7 +175,7 @@ func DiscoverExternal(ctx context.Context, src containerLabelSource) ([]External
 			Total:    a.total,
 		}
 		if !a.metaConflict {
-			ep.WorkingDir, ep.ConfigFile, ep.EnvFile = parseExternalSourceLabels(a.wd, a.cf, a.ef)
+			ep.WorkingDir, ep.ConfigFile, ep.EnvFile = parseExternalSourceLabels(name, a.wd, a.cf, a.ef)
 		}
 		out = append(out, ep)
 	}
@@ -185,7 +186,7 @@ func DiscoverExternal(ctx context.Context, src containerLabelSource) ([]External
 
 // parseExternalSourceLabels 从单项目一致的容器标签中提取原地目录、单个编排文件与可选环境文件相对路径。
 // 任何多文件、越界或缺失都会返回空串，由调用方安全回退到复制工作区模式。
-func parseExternalSourceLabels(wd, cf, ef string) (workDir, configRel, envRel string) {
+func parseExternalSourceLabels(projectName, wd, cf, ef string) (workDir, configRel, envRel string) {
 	if wd == "" || cf == "" || !filepath.IsAbs(wd) {
 		return "", "", ""
 	}
@@ -203,7 +204,7 @@ func parseExternalSourceLabels(wd, cf, ef string) (workDir, configRel, envRel st
 	if !ok {
 		return "", "", ""
 	}
-	envRel = envFileName
+	envRel = resolveInPlaceEnvRel(cleanWD, cfgRel, projectName)
 	if ef != "" {
 		var envFiles []string
 		for _, part := range strings.Split(ef, ",") {
@@ -221,6 +222,53 @@ func parseExternalSourceLabels(wd, cf, ef string) (workDir, configRel, envRel st
 		envRel = rel
 	}
 	return cleanWD, cfgRel, envRel
+}
+
+// resolveInPlaceEnvRel 在原地目录内按与 runtime.defaultEnvCandidates 一致的优先级定位已存在的 .env，
+// 均不存在时默认落回编排文件所在目录的 .env。
+func resolveInPlaceEnvRel(workDir, cfgRel, projectName string) string {
+	cfgDir := filepath.Dir(cfgRel)
+	cfgBase := filepath.Base(cfgRel)
+	cfgStem := strings.TrimSuffix(cfgBase, filepath.Ext(cfgBase))
+	lowerStem := strings.ToLower(cfgStem)
+	customStem := cfgStem != "" && cfgStem != "." && cfgStem != ".." &&
+		lowerStem != "compose" && lowerStem != "docker-compose"
+
+	var candidates []string
+	seen := make(map[string]struct{}, 5)
+	add := func(parts ...string) {
+		joined := filepath.Clean(filepath.Join(parts...))
+		if joined == "" || joined == "." || joined == ".." || filepath.IsAbs(joined) ||
+			strings.HasPrefix(joined, ".."+string(filepath.Separator)) {
+			return
+		}
+		if _, dup := seen[joined]; dup {
+			return
+		}
+		seen[joined] = struct{}{}
+		candidates = append(candidates, joined)
+	}
+
+	if customStem {
+		add(cfgDir, cfgStem, envFileName)
+	}
+	add(cfgDir, envFileName)
+	if p := strings.TrimSpace(projectName); p != "" && !strings.ContainsAny(p, `/\`) && p != "." && p != ".." {
+		add(cfgDir, p, envFileName)
+		add(p, envFileName)
+	}
+	add(envFileName)
+
+	for _, cand := range candidates {
+		if info, err := os.Lstat(filepath.Join(workDir, cand)); err == nil && info.Mode().IsRegular() {
+			return cand
+		}
+	}
+	fallback := filepath.Clean(filepath.Join(cfgDir, envFileName))
+	if fallback == "" || fallback == "." || strings.HasPrefix(fallback, "..") {
+		return envFileName
+	}
+	return fallback
 }
 
 func relInsideDir(baseDir, rawPath string) (string, bool) {

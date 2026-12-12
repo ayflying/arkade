@@ -147,4 +147,25 @@ func TestSourceReadOptionalAndRequiredEnvFile(t *testing.T) {
 	if resp.Error == "" {
 		t.Fatal("越界 env 路径必须被拒")
 	}
+
+	// 5. 多候选探测按顺序命中编排文件同名子目录 .env。
+	if err := os.MkdirAll(dir+"/frps_rpyx", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	subEnv := "APP_PATH=/www/dk_project/dk_app/frps/frps_RPyx\n"
+	if err := os.WriteFile(dir+"/frps_rpyx/.env", []byte(subEnv), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	resp = readSourceFilesFromRoot(root, SourceRequest{
+		ConfigFile:    "docker-compose.yml",
+		EnvCandidates: []string{"nonexistent/.env", "frps_rpyx/.env", ".env"},
+		EnvRequired:   false,
+	})
+	if resp.Error != "" {
+		t.Fatalf("多候选探测同名目录 .env 失败: %s", resp.Error)
+	}
+	gotSub, err := base64.StdEncoding.DecodeString(resp.EnvBase64)
+	if err != nil || string(gotSub) != subEnv {
+		t.Fatalf("同名目录 .env 内容不匹配: got=%q err=%v", string(gotSub), err)
+	}
 }

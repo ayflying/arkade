@@ -1,4 +1,4 @@
-import { onMounted, onUnmounted, ref } from 'vue'
+import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useExternalStack } from '@/composables/useExternalStack'
 import { listAgents } from '@/api/agents'
@@ -53,7 +53,7 @@ export function useExternalStackConfigActions(props: { agentId: string; stackNam
     preview.value = null
     alreadyManaged.value = false
     try {
-      const envContent = store.rawEnvContent.value
+      const envContent = editorEnvContent.value
       const envExtra = envContent !== '' ? { env_content: envContent } : {}
       const pre = await previewExternalApply(targetAgentId, targetName, { content, ...envExtra })
       if (!alive) return
@@ -98,6 +98,18 @@ export function useExternalStackConfigActions(props: { agentId: string; stackNam
   }
 
   const editorContent = ref('')
+  const editorEnvContent = ref('')
+  watch(
+    () => store.rawEnvContent.value,
+    (val) => {
+      editorEnvContent.value = val
+    },
+    { immediate: true }
+  )
+  watch(editorEnvContent, () => {
+    // 补全或修改 .env 后清除旧预检阻塞，允许立即重新预检并登记
+    preview.value = null
+  })
 
   /**
    * 打开「复制配置到其他服务器」弹窗。
@@ -156,5 +168,5 @@ export function useExternalStackConfigActions(props: { agentId: string; stackNam
 
   onMounted(() => { void store.loadConfig() })
 
-  return { store, applying, preview, applyError, alreadyManaged, copyShow, copying, copyError, agentList, agentsLoading, editorContent, agentId, stackName, handleSaveDraft, handleApply, goManagedDetail, openCopy, handleCopy }
+  return { store, applying, preview, applyError, alreadyManaged, copyShow, copying, copyError, agentList, agentsLoading, editorContent, editorEnvContent, agentId, stackName, handleSaveDraft, handleApply, goManagedDetail, openCopy, handleCopy }
 }

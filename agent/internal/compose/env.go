@@ -107,6 +107,47 @@ func ParseEnvKeys(content string) []string {
 	return keys
 }
 
+// ParseEnvMap 解析 .env 中的 KEY=VALUE 映射（供导入安全扫描校验挂载源插值）。
+//
+// 遵循 Compose dotenv 的核心语义：
+//   - 忽略空行与 # 注释行，兼容可选的 export 前缀；
+//   - 同名键重复出现时后者覆盖前者；
+//   - 仅剥离成对的最外层单引号或双引号，不做二次 shell 展开（避免引入不确定性）。
+func ParseEnvMap(content string) map[string]string {
+	if content == "" {
+		return nil
+	}
+	out := make(map[string]string)
+	for _, line := range strings.Split(content, "\n") {
+		trimmed := strings.TrimSpace(strings.TrimSuffix(line, "\r"))
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		trimmed = strings.TrimPrefix(trimmed, "export ")
+		trimmed = strings.TrimSpace(trimmed)
+
+		key, rawVal, ok := strings.Cut(trimmed, "=")
+		if !ok {
+			continue
+		}
+		key = strings.TrimSpace(key)
+		if !isEnvKeyName(key) {
+			continue
+		}
+		val := strings.TrimSpace(rawVal)
+		if len(val) >= 2 {
+			if (val[0] == '"' && val[len(val)-1] == '"') || (val[0] == '\'' && val[len(val)-1] == '\'') {
+				val = val[1 : len(val)-1]
+			}
+		}
+		out[key] = val
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
 // isEnvKeyName 判断是否像合法的环境变量名。
 func isEnvKeyName(s string) bool {
 	if s == "" {

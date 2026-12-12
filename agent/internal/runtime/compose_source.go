@@ -134,6 +134,8 @@ type composeSourceRequest struct {
 	ConfigFile string `json:"config_file"`
 	// EnvFile 是相对于 /source 的环境变量文件路径（如 stack.env 或 .env）。
 	EnvFile string `json:"env_file,omitempty"`
+	// EnvCandidates 是未显式声明 environment_file 时按优先级探测的候选 .env 相对路径。
+	EnvCandidates []string `json:"env_candidates,omitempty"`
 	// EnvRequired 表示该环境文件来自容器显式声明，不存在时必须报错而非忽略。
 	EnvRequired bool `json:"env_required,omitempty"`
 }
@@ -171,7 +173,7 @@ func (e *engine) runComposeSourceWithEnv(ctx context.Context, name string, readS
 	ctx, cancel := context.WithTimeout(ctx, helperTimeout)
 	defer cancel()
 
-	workDir, configRel, envRel, envRequired, err := e.resolveComposeSourceSpec(ctx, name)
+	workDir, configRel, envCandidates, envRequired, err := e.resolveComposeSourceSpec(ctx, name)
 	if err != nil {
 		return ComposeSourceData{}, err
 	}
@@ -179,17 +181,22 @@ func (e *engine) runComposeSourceWithEnv(ctx context.Context, name string, readS
 	// 同路径原地可读写快捷路径：若宿主机原编排目录已同路径挂载进 Agent 容器（例如宝塔
 	// /www/server/panel/data/compose），无需再起临时 helper 容器，直接安全读取并标记
 	// InPlaceAccessible=true，让后续接管直接原地绑定、放行相对路径挂载。
-	if data, ok, rerr := tryReadComposeSourceInPlace(workDir, configRel, envRel, envRequired); ok {
+	if data, ok, rerr := tryReadComposeSourceInPlace(workDir, configRel, envCandidates, envRequired); ok {
 		if rerr != nil {
 			return ComposeSourceData{}, rerr
 		}
 		return data, nil
 	}
 
+	primaryEnv := ""
+	if len(envCandidates) > 0 {
+		primaryEnv = envCandidates[0]
+	}
 	reqJSON, err := json.Marshal(composeSourceRequest{
-		ConfigFile:  configRel,
-		EnvFile:     envRel,
-		EnvRequired: envRequired,
+		ConfigFile:    configRel,
+		EnvFile:       primaryEnv,
+		EnvCandidates: envCandidates,
+		EnvRequired:   envRequired,
 	})
 	if err != nil {
 		return ComposeSourceData{}, fmt.Errorf("序列化请求失败: %w", err)
@@ -240,7 +247,7 @@ func (e *engine) runComposeSourceWithEnv(ctx context.Context, name string, readS
 
 // tryReadComposeSourceInPlace 探测宿主机原编排路径是否在当前 Agent 进程内同路径可读写。
 // 仅当配置文件真实存在且可直接读写（非符号链接逃逸）时返回 ok=true，否则回退到 helper 容器。
-func tryReadComposeSourceInPlace(workDir, configRel, envRel string, envRequired bool) (ComposeSourceData, bool, error) {
+func tryReadComposeSourceInPlace(workDir, configRel string, envCandidates []string, envRequired bool) (ComposeSourceData, bool, error) {
 	if !filepath.IsAbs(workDir) {
 		return ComposeSourceData{}, false, nil
 	}
@@ -264,7 +271,10 @@ func tryReadComposeSourceInPlace(workDir, configRel, envRel string, envRequired 
 	}
 
 	var envContent string
-	if envRel != "" {
+	for _, envRel := range envCandidates {
+		if envRel == "" {
+			continue
+		}
 		envPath := filepath.Join(workDir, filepath.FromSlash(envRel))
 		einfo, eerr := os.Lstat(envPath)
 		switch {
@@ -277,6 +287,7 @@ func tryReadComposeSourceInPlace(workDir, configRel, envRel string, envRequired 
 				return ComposeSourceData{}, true, errors.New("环境变量文件超过 256KB 上限")
 			}
 			envContent = string(rawEnv)
+			goto envDone
 		case os.IsNotExist(eerr):
 			if envRequired {
 				return ComposeSourceData{}, true, &SourceBlockerError{Reason: "编排声明的环境变量文件不存在，无法读取完整配置"}
@@ -287,6 +298,7 @@ func tryReadComposeSourceInPlace(workDir, configRel, envRel string, envRequired 
 			}
 		}
 	}
+envDone:
 
 	return ComposeSourceData{
 		Content:           string(rawCfg),
@@ -349,19 +361,20 @@ func (e *engine) resolveComposeSource(ctx context.Context, name string) (workDir
 	return workDir, configRel, err
 }
 
-// resolveComposeSourceSpec 从容器标签反查工作目录、配置文件与环境变量文件相对路径。
+// resolveComposeSourceSpec 从容器标签反查工作目录、配置文件与环境变量文件候选相对路径。
 //
 // 环境变量文件定位规则：
 //   - 若容器带有 com.docker.compose.project.environment_file（Portainer 2.x 的 stack.env
 //     或 docker compose --env-file），则按标签路径严格校验位于工作目录之内且标记 envRequired=true；
-//   - 若容器未带该标签，则默认探测工作目录同级的 .env（envRequired=false，不存在即视为无 env）。
-func (e *engine) resolveComposeSourceSpec(ctx context.Context, name string) (workDir, configRel, envRel string, envRequired bool, err error) {
+//   - 若容器未带该标签，则依次探测编排文件同名目录、编排文件所在目录、项目同名目录及工作目录根的 .env
+//     （envRequired=false，全部缺失即视为无 env）。
+func (e *engine) resolveComposeSourceSpec(ctx context.Context, name string) (workDir, configRel string, envCandidates []string, envRequired bool, err error) {
 	labels, err := e.collectProjectLabels(ctx, name)
 	if err != nil {
-		return "", "", "", false, err
+		return "", "", nil, false, err
 	}
 	if len(labels) == 0 {
-		return "", "", "", false, sourceBlocked("引擎里没有名为 %q 的编排项目，找不到可读取的配置来源", name)
+		return "", "", nil, false, sourceBlocked("引擎里没有名为 %q 的编排项目，找不到可读取的配置来源", name)
 	}
 
 	wd := labels[0][labelComposeWorkingDir]
@@ -370,22 +383,22 @@ func (e *engine) resolveComposeSourceSpec(ctx context.Context, name string) (wor
 	// 所有容器的配置与环境来源标签必须一致。
 	for _, l := range labels[1:] {
 		if l[labelComposeWorkingDir] != wd || l[labelComposeConfigFiles] != cf {
-			return "", "", "", false, sourceBlocked("该项目各容器声明的配置来源标签不一致，无法确定该读哪一份配置")
+			return "", "", nil, false, sourceBlocked("该项目各容器声明的配置来源标签不一致，无法确定该读哪一份配置")
 		}
 		if l[labelComposeEnvFile] != ef {
-			return "", "", "", false, sourceBlocked("该项目各容器声明的环境变量文件标签不一致，无法确定该读哪一份配置")
+			return "", "", nil, false, sourceBlocked("该项目各容器声明的环境变量文件标签不一致，无法确定该读哪一份配置")
 		}
 	}
 	if strings.TrimSpace(wd) == "" {
-		return "", "", "", false, sourceBlocked("该项目没有声明工作目录标签，无法定位配置所在目录")
+		return "", "", nil, false, sourceBlocked("该项目没有声明工作目录标签，无法定位配置所在目录")
 	}
 	if strings.TrimSpace(cf) == "" {
-		return "", "", "", false, sourceBlocked("该项目没有声明配置文件标签，无法定位配置文件")
+		return "", "", nil, false, sourceBlocked("该项目没有声明配置文件标签，无法定位配置文件")
 	}
 
 	cleanWD, werr := validateWorkingDir(wd)
 	if werr != nil {
-		return "", "", "", false, werr
+		return "", "", nil, false, werr
 	}
 
 	// config_files 是逗号分隔的列表。路径里含逗号会被切错，
@@ -397,20 +410,20 @@ func (e *engine) resolveComposeSourceSpec(ctx context.Context, name string) (wor
 		}
 	}
 	if len(files) == 0 {
-		return "", "", "", false, sourceBlocked("该项目没有声明任何配置文件")
+		return "", "", nil, false, sourceBlocked("该项目没有声明任何配置文件")
 	}
 	if len(files) > 1 {
-		return "", "", "", false, sourceBlocked(
+		return "", "", nil, false, sourceBlocked(
 			"该项目使用了多个配置文件（%d 个），首版仅支持单配置文件的项目", len(files))
 	}
 
 	rel, rerr := relativeProjectPath(cleanWD, files[0], "配置文件")
 	if rerr != nil {
-		return "", "", "", false, rerr
+		return "", "", nil, false, rerr
 	}
 
-	// 解析环境变量文件路径：显式标签优先（如 Portainer stack.env），否则默认探测 .env。
-	envRel = ".env"
+	// 解析环境变量文件路径：显式标签优先（如 Portainer stack.env），否则按编排文件位置探测同目录/同名目录 .env。
+	envCandidates = defaultEnvCandidates(rel, name)
 	envRequired = false
 	if strings.TrimSpace(ef) != "" {
 		var envFiles []string
@@ -420,15 +433,15 @@ func (e *engine) resolveComposeSourceSpec(ctx context.Context, name string) (wor
 			}
 		}
 		if len(envFiles) > 1 {
-			return "", "", "", false, sourceBlocked(
+			return "", "", nil, false, sourceBlocked(
 				"该项目使用了多个环境变量文件（%d 个），暂不支持自动导入", len(envFiles))
 		}
 		if len(envFiles) == 1 {
 			erel, eerr := relativeProjectPath(cleanWD, envFiles[0], "环境变量文件")
 			if eerr != nil {
-				return "", "", "", false, eerr
+				return "", "", nil, false, eerr
 			}
-			envRel = erel
+			envCandidates = []string{erel}
 			envRequired = true
 		}
 	}
@@ -438,11 +451,49 @@ func (e *engine) resolveComposeSourceSpec(ctx context.Context, name string) (wor
 	// 校验通过后才换算成本进程容器内可见的路径去挂载。
 	mountDir, ok := e.hostPath(cleanWD)
 	if !ok {
-		return "", "", "", false, sourceBlocked(
+		return "", "", nil, false, sourceBlocked(
 			"该项目位于宿主机目录 %s，但该目录没有挂载进 Agent 容器，因此读不到配置；"+
 				"如需在 Arkade 里查看或编辑，请在部署时把该目录只读挂给 Agent", cleanWD)
 	}
-	return mountDir, rel, envRel, envRequired, nil
+	return mountDir, rel, envCandidates, envRequired, nil
+}
+
+// defaultEnvCandidates 生成工作目录内按优先级排列的候选 .env 相对路径：
+//   - 若编排文件为自定义名（如宝塔 frps_rpyx.yml），优先探测同名子目录 frps_rpyx/.env；
+//   - 始终包含编排文件所在目录的 .env（如 frps_RPyx/docker-compose.yml -> frps_RPyx/.env）；
+//   - 兼容项目名同名子目录（<project>/.env）以及工作目录根 .env。
+func defaultEnvCandidates(configRel, projectName string) []string {
+	cfgDir := path.Dir(configRel)
+	cfgBase := path.Base(configRel)
+	cfgStem := strings.TrimSuffix(cfgBase, path.Ext(cfgBase))
+	lowerStem := strings.ToLower(cfgStem)
+	customStem := cfgStem != "" && cfgStem != "." && cfgStem != ".." &&
+		lowerStem != "compose" && lowerStem != "docker-compose"
+
+	var out []string
+	seen := make(map[string]struct{}, 5)
+	add := func(parts ...string) {
+		joined := path.Clean(path.Join(parts...))
+		if joined == "" || joined == "." || strings.HasPrefix(joined, "../") || strings.HasPrefix(joined, "/") {
+			return
+		}
+		if _, dup := seen[joined]; dup {
+			return
+		}
+		seen[joined] = struct{}{}
+		out = append(out, joined)
+	}
+
+	if customStem {
+		add(cfgDir, cfgStem, ".env")
+	}
+	add(cfgDir, ".env")
+	if p := strings.TrimSpace(projectName); p != "" && !strings.ContainsAny(p, `/\`) && p != "." && p != ".." {
+		add(cfgDir, p, ".env")
+		add(p, ".env")
+	}
+	add(".env")
+	return out
 }
 
 // collectProjectLabels 取指定项目所有非 oneoff 容器的标签。

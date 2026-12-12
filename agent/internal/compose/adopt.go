@@ -132,7 +132,7 @@ func (m *Manager) previewLocked(ctx context.Context, n string, in PreviewInput) 
 	// 若支持同路径原地绑定，基准目录不变，相对路径与 env_file 可直接保留。
 	if content != "" {
 		if !canInPlace {
-			for _, b := range ScanImportSafety(content) {
+			for _, b := range ScanImportSafetyWithEnv(content, in.EnvContent) {
 				res.Blockers = append(res.Blockers, b.String())
 			}
 		}
@@ -267,7 +267,7 @@ func (m *Manager) adoptLocked(ctx context.Context, n string, in AdoptInput) (Ado
 	// 安全扫描必须在写盘前：仅复制到管理区时基准目录会改变，相对路径需要拦截；
 	// 原地绑定模式保持原工作目录不变，允许相对路径挂载与外部 env_file。
 	if !canInPlace {
-		if blockers := ScanImportSafety(in.Content); len(blockers) > 0 {
+		if blockers := ScanImportSafetyWithEnv(in.Content, in.EnvContent); len(blockers) > 0 {
 			msgs := make([]string, 0, len(blockers))
 			for _, b := range blockers {
 				msgs = append(msgs, b.String())

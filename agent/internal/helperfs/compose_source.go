@@ -16,6 +16,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"syscall"
 )
 
 const (
@@ -43,8 +44,11 @@ type SourceRequest struct {
 	ConfigFile string `json:"config_file"`
 	// EnvFile 是相对于 /source 的环境变量文件路径（如 stack.env 或 .env）；为空时不读。
 	EnvFile string `json:"env_file,omitempty"`
+	// EnvCandidates 是未显式声明 environment_file 标签时按优先级探测的候选相对路径列表
+	// （例如同目录 .env、编排文件同名目录下的 .env 等），按顺序命中第一个存在的普通文件。
+	EnvCandidates []string `json:"env_candidates,omitempty"`
 	// EnvRequired 为 true 表示 EnvFile 来自容器显式声明的 environment_file 标签，
-	// 文件缺失时必须报错阻塞，绝不静默丢弃环境变量；为 false 时（默认探测 .env）缺失跳过。
+	// 文件缺失时必须报错阻塞，绝不静默丢弃环境变量；为 false 时缺失跳过。
 	EnvRequired bool `json:"env_required,omitempty"`
 }
 
@@ -99,22 +103,43 @@ func readSourceFilesFromRoot(root *os.Root, req SourceRequest) SourceResponse {
 	}
 	resp := SourceResponse{ContentBase64: base64.StdEncoding.EncodeToString(data)}
 
-	if req.EnvFile != "" {
+	if req.EnvRequired {
+		if req.EnvFile == "" {
+			return SourceResponse{Error: "环境变量文件路径不合法"}
+		}
 		envRel, eerr := cleanPath(req.EnvFile)
 		if eerr != nil || envRel == "" {
 			return SourceResponse{Error: "环境变量文件路径不合法"}
 		}
 		envData, envErr, missing := readOptionalBoundedFile(root, envRel, MaxEnvBytes)
 		if missing {
-			if req.EnvRequired {
-				return SourceResponse{Error: "环境变量文件不存在"}
-			}
-			return resp
+			return SourceResponse{Error: "环境变量文件不存在"}
 		}
 		if envErr != "" {
 			return SourceResponse{Error: envErr}
 		}
 		resp.EnvBase64 = base64.StdEncoding.EncodeToString(envData)
+		return resp
+	}
+
+	candidates := req.EnvCandidates
+	if len(candidates) == 0 && req.EnvFile != "" {
+		candidates = []string{req.EnvFile}
+	}
+	for _, cand := range candidates {
+		envRel, eerr := cleanPath(cand)
+		if eerr != nil || envRel == "" {
+			continue
+		}
+		envData, envErr, missing := readOptionalBoundedFile(root, envRel, MaxEnvBytes)
+		if missing {
+			continue
+		}
+		if envErr != "" {
+			return SourceResponse{Error: envErr}
+		}
+		resp.EnvBase64 = base64.StdEncoding.EncodeToString(envData)
+		break
 	}
 	return resp
 }
@@ -143,11 +168,11 @@ func readBoundedFile(root *os.Root, rel string, limit int64, label, limitText st
 	return data, ""
 }
 
-// readOptionalBoundedFile 读取环境变量文件；文件不存在时返回 missing=true 交给调用方按 EnvRequired 判定。
+// readOptionalBoundedFile 读取环境变量文件；文件或中间目录不存在时返回 missing=true 交给调用方按 EnvRequired 判定。
 func readOptionalBoundedFile(root *os.Root, rel string, limit int64) ([]byte, string, bool) {
 	f, info, oerr := safeOpenFile(root, rel, os.O_RDONLY)
 	if oerr != nil {
-		if errors.Is(oerr, os.ErrNotExist) {
+		if errors.Is(oerr, os.ErrNotExist) || errors.Is(oerr, syscall.ENOTDIR) {
 			return nil, "", true
 		}
 		return nil, envSourceErrText(oerr), false

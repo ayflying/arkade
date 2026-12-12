@@ -267,21 +267,21 @@ func TestResolveComposeSourceEnvFile(t *testing.T) {
 	cWithEnv := composeContainer("hindsight", "/data/compose/15", "/data/compose/15/docker-compose.yml")
 	cWithEnv["Labels"].(map[string]string)[labelComposeEnvFile] = "/data/compose/15/stack.env"
 	e := composeLabelsServer(t, []map[string]any{cWithEnv})
-	wd, cfgRel, envRel, envReq, err := e.resolveComposeSourceSpec(context.Background(), "hindsight")
+	wd, cfgRel, envCands, envReq, err := e.resolveComposeSourceSpec(context.Background(), "hindsight")
 	if err != nil {
 		t.Fatalf("带同目录 stack.env 应解析成功: %v", err)
 	}
-	if wd != "/data/compose/15" || cfgRel != "docker-compose.yml" || envRel != "stack.env" || !envReq {
-		t.Fatalf("解析结果不符: wd=%q cfg=%q env=%q req=%v", wd, cfgRel, envRel, envReq)
+	if wd != "/data/compose/15" || cfgRel != "docker-compose.yml" || len(envCands) != 1 || envCands[0] != "stack.env" || !envReq {
+		t.Fatalf("解析结果不符: wd=%q cfg=%q env=%v req=%v", wd, cfgRel, envCands, envReq)
 	}
 
-	// 2. 不带 environment_file 标签时默认探测 .env（非强制）
+	// 2. 不带 environment_file 标签时默认优先探测同目录 .env（非强制）
 	eNoLabel := composeLabelsServer(t, []map[string]any{
 		composeContainer("demo", "/srv/apps/demo", "/srv/apps/demo/compose.yml"),
 	})
-	_, _, envRel, envReq, err = eNoLabel.resolveComposeSourceSpec(context.Background(), "demo")
-	if err != nil || envRel != ".env" || envReq {
-		t.Fatalf("无标签时应默认非强制探测 .env: env=%q req=%v err=%v", envRel, envReq, err)
+	_, _, envCands, envReq, err = eNoLabel.resolveComposeSourceSpec(context.Background(), "demo")
+	if err != nil || len(envCands) == 0 || envCands[0] != ".env" || envReq {
+		t.Fatalf("无标签时应默认非强制优先探测 .env: env=%v req=%v err=%v", envCands, envReq, err)
 	}
 
 	// 3. environment_file 落在工作目录之外必须返回 typed blocker

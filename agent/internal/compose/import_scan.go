@@ -98,14 +98,23 @@ const maxScanBytes = 1 << 20
 // 超限时**拒绝导入**而不是放行——拒绝只是让用户改小文件，放行是 Agent 被打死。
 const maxScanNodes = 200000
 
-// ScanImportSafety 扫描一份 compose 内容，返回阻塞导入的原因。
+// ScanImportSafety 扫描一份 compose 内容（不含 .env 上下文），返回阻塞导入的原因。
+func ScanImportSafety(content string) []ImportBlocker {
+	return ScanImportSafetyWithEnv(content, "")
+}
+
+// ScanImportSafetyWithEnv 扫描 compose 内容及同目录 .env，返回阻塞导入的原因。
+//
+// 当挂载源包含变量插值（如宝塔应用的 ${APP_PATH}/data:/data）且提供的 .env 能严格、
+// 无歧义地把该挂载源展开为绝对路径时，允许导入（因为 Arkade 会把这份 .env 一起落盘
+// 并通过 --env-file 传入，且已剔除宿主机同名环境变量，展开结果确定一致）。
 //
 // 解析失败时返回一条"无法解析"的阻塞（而不是放行）：
 // 连结构都读不懂的编排，没法保证导入后行为正确。
 //
 // **不展开别名**：遇到 Alias / merge 键（<<）直接拒绝（见 scanNode）。
 // 首版明确不支持，胜过"展开了但算不清来源"。
-func ScanImportSafety(content string) []ImportBlocker {
+func ScanImportSafetyWithEnv(content, envContent string) []ImportBlocker {
 	if strings.TrimSpace(content) == "" {
 		return nil
 	}
@@ -124,7 +133,7 @@ func ScanImportSafety(content string) []ImportBlocker {
 		}}
 	}
 
-	ctx := &scanCtx{}
+	ctx := &scanCtx{env: ParseEnvMap(envContent)}
 	ctx.walkStructure(&root)
 	if ctx.tooMany {
 		return []ImportBlocker{{
@@ -144,6 +153,7 @@ type scanCtx struct {
 	blockers []ImportBlocker
 	nodes    int
 	tooMany  bool
+	env      map[string]string
 }
 
 // walkStructure 先整体走一遍，拒掉 Alias / merge / 自定义 tag。
@@ -237,7 +247,7 @@ func (c *scanCtx) scanKnownFields(content string) []ImportBlocker {
 		case "secrets", "configs":
 			out = append(out, scanTopLevelFileRefs(key, v)...)
 		case "services":
-			out = append(out, scanServices(v)...)
+			out = append(out, scanServices(v, c.env)...)
 		}
 	}
 	return out
@@ -271,7 +281,7 @@ func scanTopLevelFileRefs(section string, node *yaml.Node) []ImportBlocker {
 }
 
 // scanServices 扫描 services 下的每个服务。
-func scanServices(node *yaml.Node) []ImportBlocker {
+func scanServices(node *yaml.Node, env map[string]string) []ImportBlocker {
 	if node == nil || node.Kind != yaml.MappingNode {
 		return nil
 	}
@@ -301,7 +311,7 @@ func scanServices(node *yaml.Node) []ImportBlocker {
 			}
 			// bind 挂载的相对路径：volumes 里的 "./x:/y" 或长语法 source: ./x。
 			if field == "volumes" {
-				out = append(out, scanRelativeMounts(svcName, fv)...)
+				out = append(out, scanRelativeMounts(svcName, fv, env)...)
 			}
 			// depends_on 若是长语法且带 condition/required，不影响路径，放行。
 		}
@@ -392,7 +402,7 @@ func isProjectDotEnvPath(p string) bool {
 // 把它当相对路径会让几乎所有编排都被拒，而命名卷导入后语义不变。
 //
 // 长语法（type: bind, source: ./x）也要覆盖：写法不同但语义相同。
-func scanRelativeMounts(service string, node *yaml.Node) []ImportBlocker {
+func scanRelativeMounts(service string, node *yaml.Node, env map[string]string) []ImportBlocker {
 	if node == nil {
 		return nil
 	}
@@ -401,17 +411,20 @@ func scanRelativeMounts(service string, node *yaml.Node) []ImportBlocker {
 	relativeReason := "挂载了相对路径（源以 ./ 或 ../ 开头），导入后基准目录改变，该路径会指向错误位置，暂不支持导入"
 	interpReason := "挂载源含变量插值（如 ${VAR}）或命令替换，无法在导入时证明它会展开为绝对路径，暂不支持导入"
 
-	// judge 依源文本给出阻塞项；返回 nil 表示可以导入。
-	judge := func(src string, line int) *ImportBlocker {
+	// judge 依源文本给出阻塞项，并返回已验证的展开后源路径（若发生过插值）；返回 nil 表示可以导入。
+	judge := func(src string, line int) (string, *ImportBlocker) {
 		src = strings.TrimSpace(src)
 		// 命名卷（不含路径分隔符、不含插值）直接放行。
 		switch {
 		case isRelativePath(src):
-			return &ImportBlocker{Service: service, Field: "volumes", Line: line, Reason: relativeReason}
+			return "", &ImportBlocker{Service: service, Field: "volumes", Line: line, Reason: relativeReason}
 		case strings.ContainsAny(src, "$`"):
-			return &ImportBlocker{Service: service, Field: "volumes", Line: line, Reason: interpReason}
+			if expanded, ok := expandAbsoluteMountSource(src, env); ok {
+				return expanded, nil
+			}
+			return "", &ImportBlocker{Service: service, Field: "volumes", Line: line, Reason: interpReason}
 		}
-		return nil
+		return src, nil
 	}
 
 	switch node.Kind {
@@ -424,7 +437,7 @@ func scanRelativeMounts(service string, node *yaml.Node) []ImportBlocker {
 				if idx := strings.IndexByte(src, ':'); idx >= 0 {
 					src = src[:idx]
 				}
-				if b := judge(src, item.Line); b != nil {
+				if _, b := judge(src, item.Line); b != nil {
 					out = append(out, *b)
 				}
 			case yaml.MappingNode:
@@ -436,11 +449,12 @@ func scanRelativeMounts(service string, node *yaml.Node) []ImportBlocker {
 				srcNode := mapValue(item, "source")
 				if srcNode != nil && srcNode.Kind == yaml.ScalarNode {
 					src := strings.TrimSpace(srcNode.Value)
-					if b := judge(src, srcNode.Line); b != nil {
+					resolved, b := judge(src, srcNode.Line)
+					if b != nil {
 						out = append(out, *b)
 						break
 					}
-					if typ == "bind" && !isAbsolutePath(src) {
+					if typ == "bind" && !isAbsolutePath(resolved) {
 						out = append(out, ImportBlocker{
 							Service: service, Field: "volumes", Line: srcNode.Line,
 							Reason: "bind 挂载的源必须是绝对路径，当前写法导入后无法保证指向正确位置，暂不支持导入",
@@ -454,9 +468,10 @@ func scanRelativeMounts(service string, node *yaml.Node) []ImportBlocker {
 		srcNode := mapValue(node, "source")
 		if srcNode != nil && srcNode.Kind == yaml.ScalarNode {
 			src := strings.TrimSpace(srcNode.Value)
-			if b := judge(src, srcNode.Line); b != nil {
+			resolved, b := judge(src, srcNode.Line)
+			if b != nil {
 				out = append(out, *b)
-			} else if scalarValue(node, "type") == "bind" && !isAbsolutePath(src) {
+			} else if scalarValue(node, "type") == "bind" && !isAbsolutePath(resolved) {
 				out = append(out, ImportBlocker{
 					Service: service, Field: "volumes", Line: srcNode.Line,
 					Reason: "bind 挂载的源必须是绝对路径，当前写法导入后无法保证指向正确位置，暂不支持导入",
@@ -465,6 +480,130 @@ func scanRelativeMounts(service string, node *yaml.Node) []ImportBlocker {
 		}
 	}
 	return out
+}
+
+// expandAbsoluteMountSource 用项目随附的 .env 严格展开挂载源中的变量插值，
+// 仅当全部引用均能确定展开、无命令替换/嵌套插值/路径穿越，且结果明确为绝对路径时返回 ok=true。
+func expandAbsoluteMountSource(src string, env map[string]string) (string, bool) {
+	if len(env) == 0 || strings.ContainsRune(src, '`') {
+		return "", false
+	}
+	var sb strings.Builder
+	for i := 0; i < len(src); {
+		if src[i] != '$' {
+			sb.WriteByte(src[i])
+			i++
+			continue
+		}
+		if i+1 >= len(src) {
+			return "", false
+		}
+		// Compose 转义字面量 $$
+		if src[i+1] == '$' {
+			sb.WriteByte('$')
+			i += 2
+			continue
+		}
+		if src[i+1] == '{' {
+			end := strings.IndexByte(src[i+2:], '}')
+			if end < 0 {
+				return "", false
+			}
+			expr := src[i+2 : i+2+end]
+			// 拒绝嵌套插值与反引号
+			if strings.ContainsAny(expr, "${}`") {
+				return "", false
+			}
+			val, ok := resolveEnvExpr(expr, env)
+			if !ok {
+				return "", false
+			}
+			sb.WriteString(val)
+			i = i + 2 + end + 1
+			continue
+		}
+		// $VAR 形式
+		j := i + 1
+		for j < len(src) {
+			c := src[j]
+			if (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' {
+				j++
+				continue
+			}
+			break
+		}
+		name := src[i+1 : j]
+		if !isEnvKeyName(name) {
+			return "", false
+		}
+		val, exists := env[name]
+		if !exists {
+			return "", false
+		}
+		sb.WriteString(val)
+		i = j
+	}
+	expanded := strings.TrimSpace(sb.String())
+	if expanded == "" || strings.ContainsAny(expanded, "$`") {
+		return "", false
+	}
+	if !isAbsolutePath(expanded) || hasParentTraversal(expanded) {
+		return "", false
+	}
+	return expanded, true
+}
+
+func resolveEnvExpr(expr string, env map[string]string) (string, bool) {
+	if isEnvKeyName(expr) {
+		v, ok := env[expr]
+		return v, ok
+	}
+	// 支持常见非嵌套 Compose 语法：${VAR:-def}、${VAR-def}、${VAR:?err}、${VAR?err}
+	for _, op := range []string{":-", "-", ":?", "?"} {
+		idx := strings.Index(expr, op)
+		if idx <= 0 {
+			continue
+		}
+		name := expr[:idx]
+		rest := expr[idx+len(op):]
+		if !isEnvKeyName(name) {
+			return "", false
+		}
+		val, exists := env[name]
+		switch op {
+		case ":-":
+			if exists && val != "" {
+				return val, true
+			}
+			return rest, true
+		case "-":
+			if exists {
+				return val, true
+			}
+			return rest, true
+		case ":?":
+			if exists && val != "" {
+				return val, true
+			}
+			return "", false
+		case "?":
+			if exists {
+				return val, true
+			}
+			return "", false
+		}
+	}
+	return "", false
+}
+
+func hasParentTraversal(p string) bool {
+	norm := strings.ReplaceAll(p, `\`, "/")
+	for _, seg := range strings.Split(norm, "/") {
+		if seg == ".." {
+			return true
+		}
+	}
+	return false
 }
 
 // scalarValue 取映射里某个键的标量值（非标量返回空串）。
