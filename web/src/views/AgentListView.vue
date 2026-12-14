@@ -19,7 +19,7 @@
  */
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { NAlert, NButton, NDataTable, NTag } from 'naive-ui'
+import { NAlert, NButton, NDataTable, NTag, NTooltip } from 'naive-ui'
 import AddAgentModal from '@/components/agent/AddAgentModal.vue'
 import AgentEditModal from '@/components/agent/AgentEditModal.vue'
 import EnrollmentTokenModal from '@/components/agent/EnrollmentTokenModal.vue'
@@ -33,6 +33,14 @@ import { useAgentsStore } from '@/stores/agents'
 import type { Agent, CreateAgentResponse, Enrollment } from '@/types/agent'
 import { ApiError } from '@/types/api'
 import { agentDisplayName, isAgentDisabled } from '@/utils/agentDisplay'
+import {
+  executeBatchSelfUpdate,
+  formatBatchSelfUpdateConfirm,
+  selectBatchSelfUpdateTargets,
+  summarizeBatchSelfUpdate,
+  type BatchSubmitOutcome,
+  type BatchWatchOutcome
+} from '@/utils/agentBatchSelfUpdate'
 import { isSelfUpdateSubmissionUnconfirmed, watchAgentSelfUpdate } from '@/utils/agentSelfUpdate'
 import { confirmAction } from '@/utils/confirm'
 import { toastError, toastSuccess, toastWarning } from '@/utils/feedback'
@@ -62,6 +70,40 @@ const updatingIds = ref(new Set<string>())
  * 曾在途的观察只占它自己那一行，不会让别的行进入 loading。
  */
 const selfUpdateObservers = new Map<string, AbortController>()
+
+/** 一键批量更新进度（不阻断单行其它操作，但禁止重复触发新一轮批量更新） */
+const batchUpdating = ref(false)
+const batchTotal = ref(0)
+const batchCompleted = ref(0)
+
+/** 当前可一键更新的目标与跳过统计（远程在前、内置本机在后） */
+const batchSelection = computed(() =>
+  selectBatchSelfUpdateTargets(store.agents, updatingIds.value, busyId.value)
+)
+
+const batchUpdateDisabled = computed(
+  () => batchUpdating.value || store.loading || batchSelection.value.targets.length === 0
+)
+
+const batchUpdateLabel = computed(() => {
+  if (batchUpdating.value) return `更新中 (${batchCompleted.value}/${batchTotal.value})`
+  const count = batchSelection.value.targets.length
+  return count > 0 ? `一键更新 (${count})` : '一键更新'
+})
+
+const batchUpdateHint = computed(() => {
+  if (batchUpdating.value) {
+    return `正在批量更新 ${batchTotal.value} 台服务器（已完成 ${batchCompleted.value}/${batchTotal.value}）`
+  }
+  const count = batchSelection.value.targets.length
+  if (count > 0) {
+    return `依次向 ${count} 台在线且未禁用的服务器下发 Arkade 组件更新（含本机时最后更新本机）`
+  }
+  if (batchSelection.value.skipped.updating > 0) {
+    return '当前所有在线服务器均已在更新中'
+  }
+  return '当前没有可更新的在线服务器'
+})
 
 /** 编辑弹窗 */
 const editShow = ref(false)
@@ -274,6 +316,72 @@ async function handleDelete(agent: Agent): Promise<void> {
  * - 其它服务器、以及本行其它操作都不受影响。
  * 因此这里用 updatingIds 按 id 记录，并在整个观察期（可能一两分钟）结束后才释放。
  */
+/** 开始占用某台服务器的更新状态并注册独立观察信号 */
+function beginSelfUpdate(agentId: string): AbortController {
+  const observer = new AbortController()
+  selfUpdateObservers.set(agentId, observer)
+  updatingIds.value = new Set(updatingIds.value).add(agentId)
+  return observer
+}
+
+/** 释放某台服务器的更新状态，不影响其它服务器 */
+function releaseSelfUpdate(agentId: string): void {
+  selfUpdateObservers.delete(agentId)
+  const next = new Set(updatingIds.value)
+  next.delete(agentId)
+  updatingIds.value = next
+}
+
+/** 向单台服务器提交自更新请求（单行与一键更新共用） */
+async function submitSingleSelfUpdate(agent: Agent, signal: AbortSignal): Promise<BatchSubmitOutcome> {
+  let requestId: string | undefined
+  try {
+    const res = await selfUpdateAgent(agent.id)
+    if (signal.aborted) return { kind: 'cancelled' }
+    if (!res.accepted) {
+      return {
+        kind: 'failed',
+        message: res.blockers?.join('；') || res.message || '更新请求未被受理'
+      }
+    }
+    requestId = res.request_id || undefined
+    return { kind: 'accepted', requestId }
+  } catch (err) {
+    if (signal.aborted) return { kind: 'cancelled' }
+    if (!(err instanceof ApiError && isSelfUpdateSubmissionUnconfirmed(err.status, err.code))) {
+      return {
+        kind: 'failed',
+        message: err instanceof ApiError ? err.message : '提交更新请求失败'
+      }
+    }
+    // 自更新 Hub 可能打断 POST 应答。没有请求 ID，只观察版本，不能重发写请求。
+    return { kind: 'unconfirmed' }
+  }
+}
+
+/** 持续观察单台服务器的自更新结果并同步刷新该行缓存（单行与一键更新共用） */
+async function observeSingleSelfUpdate(
+  agent: Agent,
+  beforeVersion: string,
+  requestId: string | undefined,
+  signal: AbortSignal
+): Promise<BatchWatchOutcome> {
+  const result = await watchAgentSelfUpdate({
+    agentId: agent.id,
+    beforeVersion,
+    requestId,
+    signal,
+    loadAgents: (readSignal) => listAgents({ signal: readSignal, cache: 'no-store' }),
+    loadStatus: (id, readSignal) => getAgentSelfUpdateStatus(agent.id, id, readSignal)
+  })
+  if (signal.aborted || result.kind === 'cancelled') return { kind: 'cancelled' }
+  if (result.kind === 'updated') {
+    store.replace(result.agent)
+    return { kind: 'updated', agent: result.agent, beforeVersion }
+  }
+  return result
+}
+
 async function handleSelfUpdate(agent: Agent): Promise<void> {
   const name = agentDisplayName(agent)
   if (updatingIds.value.has(agent.id)) return
@@ -301,38 +409,24 @@ async function handleSelfUpdate(agent: Agent): Promise<void> {
   const signal = observer.signal
   const beforeVersion = store.findById(agent.id)?.version || agent.version
   try {
+    const submitted = await submitSingleSelfUpdate(agent, signal)
+    if (submitted.kind === 'cancelled') return
+    if (submitted.kind === 'failed') {
+      toastError(submitted.message)
+      return
+    }
     let requestId: string | undefined
-    try {
-      const res = await selfUpdateAgent(agent.id)
-      if (signal.aborted) return
-      if (!res.accepted) {
-        toastError(res.blockers?.join('；') || res.message || '更新请求未被受理')
-        return
-      }
-      requestId = res.request_id || undefined
+    if (submitted.kind === 'accepted') {
+      requestId = submitted.requestId
       toastSuccess(`「${name}」的更新请求已受理，正在确认结果。`)
-    } catch (err) {
-      if (signal.aborted) return
-      if (!(err instanceof ApiError && isSelfUpdateSubmissionUnconfirmed(err.status, err.code))) {
-        toastError(err instanceof ApiError ? err.message : '提交更新请求失败')
-        return
-      }
-      // 自更新 Hub 可能打断 POST 应答。没有请求 ID，只观察版本，不能重发写请求。
+    } else {
       toastWarning(`「${name}」的更新请求未收到确认，正在检查运行版本。`)
     }
 
-    const result = await watchAgentSelfUpdate({
-      agentId: agent.id,
-      beforeVersion,
-      requestId,
-      signal,
-      loadAgents: (readSignal) => listAgents({ signal: readSignal, cache: 'no-store' }),
-      loadStatus: (id, readSignal) => getAgentSelfUpdateStatus(agent.id, id, readSignal)
-    })
-    if (signal.aborted) return
+    const result = await observeSingleSelfUpdate(agent, beforeVersion, requestId, signal)
+    if (signal.aborted || result.kind === 'cancelled') return
     switch (result.kind) {
       case 'updated':
-        store.replace(result.agent)
         toastSuccess(`「${name}」已更新：${beforeVersion} → ${result.agent.version}`)
         break
       case 'failed':
@@ -347,10 +441,91 @@ async function handleSelfUpdate(agent: Agent): Promise<void> {
     }
   } finally {
     // 只释放这一台；别的服务器各自的观察继续，互不取消。
-    selfUpdateObservers.delete(agent.id)
-    const next = new Set(updatingIds.value)
-    next.delete(agent.id)
-    updatingIds.value = next
+    releaseSelfUpdate(agent.id)
+  }
+}
+
+/**
+ * 一键更新所有当前在线且未禁用的服务器。
+ *
+ * 复用与单行更新完全一致的提交/观察逻辑，并由 executeBatchSelfUpdate 保证
+ * 远程节点全部提交后再触发内置本机（agent-local），避免 Hub 重启打断下发。
+ */
+async function handleBatchSelfUpdate(): Promise<void> {
+  if (batchUpdating.value) return
+  const { targets, skipped } = selectBatchSelfUpdateTargets(
+    store.agents,
+    updatingIds.value,
+    busyId.value
+  )
+  if (targets.length === 0) {
+    toastWarning('当前没有可更新的在线服务器。')
+    return
+  }
+
+  const confirmed = await confirmAction({
+    title: `确认一键更新 ${targets.length} 台服务器？`,
+    content: formatBatchSelfUpdateConfirm(targets, skipped),
+    positiveText: `开始更新 (${targets.length})`,
+    negativeText: '取消'
+  })
+  if (!confirmed || batchUpdating.value) return
+
+  // 确认后再按最新状态复核一次，剔除确认期间离线或已被单行触发的服务器
+  const latest = selectBatchSelfUpdateTargets(store.agents, updatingIds.value, busyId.value).targets
+  const confirmedIds = new Set(targets.map((a) => a.id))
+  const finalTargets = latest.filter((a) => confirmedIds.has(a.id))
+  if (finalTargets.length === 0) {
+    toastWarning('目标服务器状态已变化，当前没有可更新的在线服务器。')
+    return
+  }
+
+  // 预先为本批所有目标占位并记录更新前版本，防止排队等待期间被单行重复触发
+  const observers = new Map<string, AbortController>()
+  const beforeVersions = new Map<string, string>()
+  for (const agent of finalTargets) {
+    observers.set(agent.id, beginSelfUpdate(agent.id))
+    beforeVersions.set(agent.id, store.findById(agent.id)?.version || agent.version)
+  }
+
+  batchUpdating.value = true
+  batchTotal.value = finalTargets.length
+  batchCompleted.value = 0
+  toastSuccess(`已开始一键更新 ${finalTargets.length} 台服务器，正在逐台下发并确认结果。`)
+
+  try {
+    const results = await executeBatchSelfUpdate(finalTargets, {
+      submit: (agent) => {
+        const signal = observers.get(agent.id)!.signal
+        return submitSingleSelfUpdate(agent, signal)
+      },
+      watch: (agent, requestId) => {
+        const signal = observers.get(agent.id)!.signal
+        const beforeVersion = beforeVersions.get(agent.id) || agent.version
+        return observeSingleSelfUpdate(agent, beforeVersion, requestId, signal)
+      },
+      onSettled: ({ agent }) => {
+        releaseSelfUpdate(agent.id)
+        batchCompleted.value++
+      }
+    })
+
+    const summaryResult = summarizeBatchSelfUpdate(results)
+    if (summaryResult !== null) {
+      if (summaryResult.level === 'success') toastSuccess(summaryResult.message)
+      else if (summaryResult.level === 'error') toastError(summaryResult.message)
+      else toastWarning(summaryResult.message)
+    }
+    void store.refresh(true)
+  } finally {
+    for (const agent of finalTargets) {
+      if (updatingIds.value.has(agent.id)) {
+        releaseSelfUpdate(agent.id)
+      }
+    }
+    batchUpdating.value = false
+    batchTotal.value = 0
+    batchCompleted.value = 0
   }
 }
 
@@ -579,6 +754,20 @@ onUnmounted(() => {
   <div class="agent-list-page">
     <page-header title="服务器" :subtitle="summary">
       <template #actions>
+        <n-tooltip trigger="hover" placement="bottom">
+          <template #trigger>
+            <n-button
+              size="small"
+              secondary
+              :loading="batchUpdating"
+              :disabled="batchUpdateDisabled"
+              @click="handleBatchSelfUpdate"
+            >
+              {{ batchUpdateLabel }}
+            </n-button>
+          </template>
+          {{ batchUpdateHint }}
+        </n-tooltip>
         <n-button size="small" type="primary" @click="addShow = true">添加服务器</n-button>
         <n-button size="small" :loading="store.loading" @click="handleRefresh(true)">刷新</n-button>
       </template>
