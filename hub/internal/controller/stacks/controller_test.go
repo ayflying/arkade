@@ -55,8 +55,8 @@ func TestCreateUpdateCASAndOfflineRetention(t *testing.T) {
 	if e != nil || created.SyncOK || created.Result != nil {
 		t.Fatalf("create %+v %v", created, e)
 	}
-	if created.SyncHint != "编排已保存，但 Agent 当前离线，稍后可重新下发" {
-		t.Fatal(created.SyncHint)
+	if created.SyncHint != "编排已保存，但 Agent 当前离线，稍后可重新下发" || created.Error != created.SyncHint {
+		t.Fatalf("sync_hint=%q error=%q", created.SyncHint, created.Error)
 	}
 	encoded, _ := json.Marshal(created)
 	if strings.Contains(string(encoded), "SECRET") || strings.Contains(string(encoded), "hidden") {
@@ -75,7 +75,11 @@ func TestCreateUpdateCASAndOfflineRetention(t *testing.T) {
 		t.Fatal("omitted env lost")
 	}
 	_, e = c.Update(bodyCtx(`{"content":"services: {}","version":1}`), &api.UpdateReq{AgentID: "agent", Name: "app"})
-	wantError(t, e, 409, "编排内容已被他人修改，请刷新后重新编辑（当前版本与提交的 version 不一致）")
+	wantError(t, e, 409, "版本冲突：提交的 version=1 已过期，当前最新版本为 2（配置已被其他操作更新）；请先重新读取最新配置与 version 后再提交")
+	var conflictErr *controller.Error
+	if !errors.As(e, &conflictErr) || !conflictErr.SafeForMCP || conflictErr.Details["current_version"] != int64(2) || conflictErr.Details["expected_version"] != int64(1) {
+		t.Fatalf("unexpected conflict details: %+v", conflictErr)
+	}
 	_, e = c.Delete(context.Background(), &api.DeleteReq{AgentID: "agent", Name: "app", RemoveVolumes: "invalid"})
 	wantError(t, e, 400, "remove_volumes必须是true或false")
 	_, e = c.Delete(context.Background(), &api.DeleteReq{AgentID: "agent", Name: "app"})
