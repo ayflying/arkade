@@ -29,6 +29,11 @@ type Error struct {
 	Code string
 	// Message 是给用户看的文案。
 	Message string
+	// SafeForMCP 显式声明 Message 与 Details 不含敏感配置、凭据或未脱敏命令输出，
+	// 允许 MCP 隐私边界直接透传给调用方用于精准排障。
+	SafeForMCP bool
+	// Details 是可选的结构化诊断字段（例如版本冲突时的 current_version / latest_source）。
+	Details map[string]any
 	// err 是可选的底层原因，只进日志、不进响应。
 	err error
 }
@@ -50,6 +55,26 @@ func (e *Error) Err() error { return e.err }
 func (e *Error) WithErr(err error) *Error {
 	cp := *e
 	cp.err = err
+	return &cp
+}
+
+// Public 返回允许 MCP 直接透传的安全业务错误副本。
+func (e *Error) Public() *Error {
+	cp := *e
+	cp.SafeForMCP = true
+	return &cp
+}
+
+// WithDetails 返回附加结构化诊断字段的错误副本。
+func (e *Error) WithDetails(details map[string]any) *Error {
+	cp := *e
+	if len(details) > 0 {
+		copied := make(map[string]any, len(details))
+		for k, v := range details {
+			copied[k] = v
+		}
+		cp.Details = copied
+	}
 	return &cp
 }
 

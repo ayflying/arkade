@@ -27,6 +27,7 @@ package compose
 import (
 	"context"
 	"fmt"
+	"os"
 	"sort"
 	"strings"
 )
@@ -109,6 +110,14 @@ func (m *Manager) deployLocked(ctx context.Context, n string) (deployOutcome, er
 	}
 	images := serviceImages(decls)
 	if len(images) == 0 {
+		if cfgPath, cerr := m.ws.ComposePath(n); cerr == nil {
+			if raw, rerr := os.ReadFile(cfgPath); rerr == nil {
+				env, _ := m.ws.ReadEnv(n)
+				if perr := CheckUpProfiles(string(raw), env, composeProfilesFrom(ctx)); perr != nil {
+					return out, perr
+				}
+			}
+		}
 		return out, safeErr("编排里没有找到可更新的服务（已启用的服务没有 image: 声明）")
 	}
 

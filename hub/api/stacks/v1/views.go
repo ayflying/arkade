@@ -13,12 +13,14 @@ type StackView struct {
 	RemoteHash      string   `json:"remote_hash"`
 	Drift           bool     `json:"drift"`
 	Services        []string `json:"services"`
-	Running         int      `json:"running"`
-	Total           int      `json:"total"`
-	Version         int64    `json:"version"`
-	UpdatedAt       int64    `json:"updated_at"`
-	SyncedAt        int64    `json:"synced_at"`
-	SyncHint        string   `json:"sync_hint,omitempty"`
+	Running           int      `json:"running"`
+	Total             int      `json:"total"`
+	Version           int64    `json:"version"`
+	UpdatedAt         int64    `json:"updated_at"`
+	SyncedAt          int64    `json:"synced_at"`
+	SyncHint          string   `json:"sync_hint,omitempty"`
+	AvailableProfiles []string `json:"available_profiles,omitempty"`
+	ActiveProfiles    []string `json:"active_profiles,omitempty"`
 }
 type ExternalStackView struct {
 	Name            string   `json:"name"`
@@ -45,6 +47,7 @@ type SaveRes struct {
 	Stack    StackView   `json:"stack"`
 	SyncOK   bool        `json:"sync_ok"`
 	SyncHint string      `json:"sync_hint"`
+	Error    string      `json:"error,omitempty"`
 	Result   *SyncResult `json:"result"`
 }
 type ListRes struct {

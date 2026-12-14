@@ -45,6 +45,11 @@ func Failure(code, message string) *Error {
 	}
 	return &Error{Status: status, Code: code, Message: message}
 }
+
+// PublicFailure 构造允许 MCP 直接透传的安全业务错误（仅限不含凭据与原始输出的受控文案）。
+func PublicFailure(code, message string) *Error {
+	return Failure(code, message).Public()
+}
 func ConnectionError(err *agentlink.ConnError) error {
 	if err == nil {
 		return nil

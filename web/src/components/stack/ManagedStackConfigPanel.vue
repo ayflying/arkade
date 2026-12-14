@@ -3,6 +3,7 @@ import { onMounted, ref, watch } from 'vue'
 import { NAlert, NButton, NSpin, NTooltip } from 'naive-ui'
 import CodeEditor from '@/components/common/CodeEditor.vue'
 import StackEnvEditor from './StackEnvEditor.vue'
+import StackProfilesEditor from './StackProfilesEditor.vue'
 import StackOperationModal from './StackOperationModal.vue'
 import StackDriftDiffModal from './StackDriftDiffModal.vue'
 import StackRevisionsDrawer from './StackRevisionsDrawer.vue'
@@ -146,6 +147,11 @@ function openDeployModal(): void {
         :disabled="config.saving.value"
         :min-height="340"
         :max-height="560"
+      />
+      <stack-profiles-editor
+        :compose-content="config.content.value"
+        v-model:env-content="config.envContent.value"
+        :disabled="config.saving.value"
       />
       <stack-env-editor v-model="config.envContent.value" :disabled="config.saving.value" />
       <div class="config-panel__actions">

@@ -20,8 +20,9 @@ type apiError struct {
 }
 
 type errorBody struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
+	Code    string         `json:"code"`
+	Message string         `json:"message"`
+	Details map[string]any `json:"details,omitempty"`
 }
 
 // respondJSON 写出 JSON 响应。编码失败时无法再改响应，只能记录日志。
@@ -62,11 +63,16 @@ func respondError(w http.ResponseWriter, log *slog.Logger, code, message string)
 //
 // 脱敏规则与 respondError 保持一致：internal 码一律替换为兜底文案。
 func respondErrorCode(w http.ResponseWriter, log *slog.Logger, status int, code, message string) {
+	respondErrorWithDetails(w, log, status, code, message, nil)
+}
+
+func respondErrorWithDetails(w http.ResponseWriter, log *slog.Logger, status int, code, message string, details map[string]any) {
 	if code == envelope.CodeInternal {
 		log.Error("接口返回内部错误", "code", code, "message", message)
 		message = "服务器内部错误，请联系管理员查看日志"
+		details = nil
 	}
-	respondJSON(w, log, status, apiError{Error: errorBody{Code: code, Message: message}})
+	respondJSON(w, log, status, apiError{Error: errorBody{Code: code, Message: message, Details: details}})
 }
 
 // statusForCode 把协议错误码映射到 HTTP 状态码。

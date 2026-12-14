@@ -111,6 +111,9 @@ type ComposeOperationStartPayload struct {
 	// RegistryAuths 可选：Hub 匹配到的本次编排任务所需仓库的一次性凭据（仅 up/pull/rebuild/deploy 使用）。
 	// 不参与任务幂等指纹计算、不落盘持久化、不输出到任务日志。
 	RegistryAuths []RegistryAuth `json:"registry_auths,omitempty"`
+
+	// Profiles 可选：本次操作显式启用的 Compose profiles（透传为 --profile，纳入幂等指纹）。
+	Profiles []string `json:"profiles,omitempty"`
 }
 
 // ComposeOperationGetPayload 是读取任务的请求体。

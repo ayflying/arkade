@@ -22,17 +22,29 @@ func (c *Controller) Create(ctx context.Context, r *api.CreateReq) (*api.SaveRes
 	}
 	for _, e := range []error{comp.ValidateName(p.Name), comp.ValidateContent(p.Content), comp.ValidateEnv(p.EnvContent)} {
 		if e != nil {
-			return nil, controller.Failure("bad_request", e.Error())
+			return nil, controller.PublicFailure("bad_request", e.Error())
+		}
+	}
+	envContent := p.EnvContent
+	if p.Profiles != nil {
+		var perr error
+		envContent, perr = comp.ApplyProfilesToEnv(envContent, *p.Profiles)
+		if perr != nil {
+			return nil, controller.PublicFailure("bad_request", perr.Error())
 		}
 	}
 	now := time.Now().UTC()
-	rec := store.ComposeStack{ID: randomID(), AgentID: r.AgentID, Name: p.Name, Content: p.Content, EnvContent: p.EnvContent, ConfigHash: comp.ProjectHash(p.Content, p.EnvContent), Version: 1, CreatedAt: now, UpdatedAt: now}
+	rec := store.ComposeStack{ID: randomID(), AgentID: r.AgentID, Name: p.Name, Content: p.Content, EnvContent: envContent, ConfigHash: comp.ProjectHash(p.Content, envContent), Version: 1, CreatedAt: now, UpdatedAt: now}
 	if e := c.d.DB.CreateComposeStack(ctx, rec); e != nil {
 		return nil, c.storeError(e, "创建编排失败")
 	}
 	res, ok, hint := comp.DispatchUp(ctx, c.d.DB, c.d.Ops, c.d.Log, r.AgentID, rec)
 	c.d.Log.Info("创建编排", "agent", r.AgentID, "name", rec.Name, "hash", rec.ConfigHash, "下发成功", ok)
-	return &api.SaveRes{Stack: comp.StackViewOf(rec, nil), SyncOK: ok, SyncHint: hint, Result: comp.SyncResult(res, ok)}, nil
+	errText := ""
+	if !ok {
+		errText = hint
+	}
+	return &api.SaveRes{Stack: comp.StackViewOf(rec, nil), SyncOK: ok, SyncHint: hint, Error: errText, Result: comp.SyncResult(res, ok)}, nil
 }
 func (c *Controller) Update(ctx context.Context, r *api.UpdateReq) (*api.SaveRes, error) {
 	if e := c.check(ctx, r.AgentID, r.Name, user.PermManage); e != nil {
@@ -43,10 +55,10 @@ func (c *Controller) Update(ctx context.Context, r *api.UpdateReq) (*api.SaveRes
 		return nil, e
 	}
 	if p.Version <= 0 {
-		return nil, controller.Failure("bad_request", "必须提供 version（乐观锁版本号）")
+		return nil, controller.PublicFailure("bad_request", "必须提供 version（乐观锁版本号）")
 	}
 	if e := comp.ValidateContent(p.Content); e != nil {
-		return nil, controller.Failure("bad_request", e.Error())
+		return nil, controller.PublicFailure("bad_request", e.Error())
 	}
 	old, e := c.d.DB.GetComposeStack(ctx, r.AgentID, r.Name)
 	if e != nil {
@@ -57,18 +69,29 @@ func (c *Controller) Update(ctx context.Context, r *api.UpdateReq) (*api.SaveRes
 		env = *p.EnvContent
 	}
 	if e := comp.ValidateEnv(env); e != nil {
-		return nil, controller.Failure("bad_request", e.Error())
+		return nil, controller.PublicFailure("bad_request", e.Error())
+	}
+	if p.Profiles != nil {
+		var perr error
+		env, perr = comp.ApplyProfilesToEnv(env, *p.Profiles)
+		if perr != nil {
+			return nil, controller.PublicFailure("bad_request", perr.Error())
+		}
 	}
 	rec, ok, e := c.d.DB.UpdateComposeProject(ctx, r.AgentID, r.Name, p.Content, env, comp.ProjectHash(p.Content, env), p.Version, time.Now().UTC())
 	if e != nil {
 		return nil, c.storeError(e, "编排不存在")
 	}
 	if !ok {
-		return nil, controller.Failure("conflict", "编排内容已被他人修改，请刷新后重新编辑（当前版本与提交的 version 不一致）")
+		return nil, c.versionConflictError(ctx, r.AgentID, r.Name, p.Version)
 	}
 	res, sync, hint := comp.DispatchUp(ctx, c.d.DB, c.d.Ops, c.d.Log, r.AgentID, rec)
 	c.d.Log.Info("更新编排", "agent", r.AgentID, "name", r.Name, "version", rec.Version, "下发成功", sync)
-	return &api.SaveRes{Stack: comp.StackViewOf(rec, nil), SyncOK: sync, SyncHint: hint, Result: comp.SyncResult(res, sync)}, nil
+	errText := ""
+	if !sync {
+		errText = hint
+	}
+	return &api.SaveRes{Stack: comp.StackViewOf(rec, nil), SyncOK: sync, SyncHint: hint, Error: errText, Result: comp.SyncResult(res, sync)}, nil
 }
 func (c *Controller) Delete(ctx context.Context, r *api.DeleteReq) (*api.DeleteRes, error) {
 	if e := c.check(ctx, r.AgentID, r.Name, user.PermManage); e != nil {

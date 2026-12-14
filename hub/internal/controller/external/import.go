@@ -16,7 +16,7 @@ import (
 func validateImport(input api.ImportInput) error {
 	for _, err := range []error{compose.ValidateName(input.Name), compose.ValidateContent(input.Content), compose.ValidateEnv(input.EnvContent)} {
 		if err != nil {
-			return controller.Failure("bad_request", err.Error())
+			return controller.PublicFailure("bad_request", err.Error())
 		}
 	}
 	return nil
@@ -60,14 +60,14 @@ func (c *Controller) Import(ctx context.Context, req *api.ImportReq) (*api.Impor
 	}
 	hash := compose.ProjectHash(input.Content, input.EnvContent)
 	if !input.Confirmation || input.ExpectedContentHash != hash {
-		return nil, controller.Failure("bad_request", "请先预检当前配置并明确确认导入；配置已变化时必须重新预检")
+		return nil, controller.PublicFailure("bad_request", "请先预检当前配置并明确确认导入；配置已变化时必须重新预检")
 	}
 	preview, cerr := c.deps.Ops.ComposePreview(ctx, req.AgentID, envelope.ComposePreviewPayload{Name: input.Name, Content: input.Content, EnvContent: input.EnvContent})
 	if cerr != nil {
 		return nil, controller.Failure(cerr.Code, "导入预检失败："+cerr.Message)
 	}
 	if !preview.CanImport || preview.ConfigHash != hash || len(preview.Blockers) > 0 {
-		return nil, controller.Failure("conflict", "当前项目不满足安全导入条件，请重新预检并解决阻塞项")
+		return nil, controller.PublicFailure("conflict", "当前项目不满足安全导入条件，请重新预检并解决阻塞项")
 	}
 	rec := newRecord(req.AgentID, input.Name, input.Content, input.EnvContent)
 	if err := c.deps.DB.CreateComposeStack(ctx, rec); err != nil {

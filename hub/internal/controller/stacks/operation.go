@@ -33,6 +33,11 @@ func fingerprint(p api.OperationInput) string {
 	p.RequestID = ""
 	p.Services = append([]string(nil), p.Services...)
 	sort.Strings(p.Services)
+	if p.Profiles != nil {
+		cp := append([]string(nil), (*p.Profiles)...)
+		sort.Strings(cp)
+		p.Profiles = &cp
+	}
 	raw, _ := json.Marshal(p)
 	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:])
@@ -46,37 +51,48 @@ func (c *Controller) StartOperation(ctx context.Context, r *api.StartOperationRe
 		return nil, e
 	}
 	if !comp.ValidTaskKey(p.RequestID) || !validOperation(p.Action) {
-		return nil, controller.Failure("bad_request", "操作或请求标识不合法")
+		return nil, controller.PublicFailure("bad_request", "操作或请求标识不合法")
 	}
 	save := p.Content != nil || p.EnvContent != nil || p.Create
 	if e := c.access.Require(ctx, r.AgentID, operationPermission(p.Action, save)); e != nil {
 		return nil, e
 	}
 	if p.RemoveVolumes && p.Action != "remove" && p.Action != "down" || p.IncludeVolumes && p.Action != "backup" || len(p.Services) > 0 && p.Action != "stop" && p.Action != "restart" {
-		return nil, controller.Failure("bad_request", "操作参数与所选动作不匹配")
+		return nil, controller.PublicFailure("bad_request", "操作参数与所选动作不匹配")
+	}
+	var runProfiles []string
+	if p.Profiles != nil {
+		if p.Action == "backup" {
+			return nil, controller.PublicFailure("bad_request", "备份操作不支持指定 profiles")
+		}
+		var perr error
+		runProfiles, perr = comp.NormalizeProfiles(*p.Profiles)
+		if perr != nil {
+			return nil, controller.PublicFailure("bad_request", perr.Error())
+		}
 	}
 	if save && p.Action != "up" {
-		return nil, controller.Failure("bad_request", "只有部署操作可以保存配置")
+		return nil, controller.PublicFailure("bad_request", "只有部署操作可以保存配置")
 	}
 	if p.Create && p.Content == nil {
-		return nil, controller.Failure("bad_request", "新建编排必须提供配置")
+		return nil, controller.PublicFailure("bad_request", "新建编排必须提供配置")
 	}
 	if save && !p.Create && p.Version <= 0 {
-		return nil, controller.Failure("bad_request", "保存并部署必须提供读取时的 version")
+		return nil, controller.PublicFailure("bad_request", "保存并部署必须提供读取时的 version")
 	}
 	if p.Content != nil {
 		if e := comp.ValidateContent(*p.Content); e != nil {
-			return nil, controller.Failure("bad_request", e.Error())
+			return nil, controller.PublicFailure("bad_request", e.Error())
 		}
 	}
 	if p.EnvContent != nil {
 		if e := comp.ValidateEnv(*p.EnvContent); e != nil {
-			return nil, controller.Failure("bad_request", e.Error())
+			return nil, controller.PublicFailure("bad_request", e.Error())
 		}
 	}
 	if prior, e := c.d.DB.FindOperationByRequest(ctx, r.AgentID, p.RequestID); e == nil {
 		if prior.Name != r.Name || prior.Action != p.Action || prior.Fingerprint != fingerprint(p) {
-			return nil, controller.Failure("conflict", "请求标识已用于不同的编排操作")
+			return nil, controller.PublicFailure("conflict", "请求标识已用于不同的编排操作")
 		}
 		if prior.TaskID != "" {
 			task, ce := c.d.Ops.ComposeOperationGet(ctx, r.AgentID, envelope.ComposeOperationGetPayload{TaskID: prior.TaskID})
@@ -115,12 +131,24 @@ func (c *Controller) StartOperation(ctx context.Context, r *api.StartOperationRe
 			env = old.EnvContent
 		}
 	}
+	saveEnv := p.EnvContent
+	if save && p.Profiles != nil {
+		updatedEnv, perr := comp.ApplyProfilesToEnv(env, runProfiles)
+		if perr != nil {
+			return nil, controller.PublicFailure("bad_request", perr.Error())
+		}
+		env = updatedEnv
+		saveEnv = &env
+	}
 	hash := ""
 	if save {
 		hash = comp.ProjectHash(content, env)
 	}
-	op, rec, _, e := c.d.DB.PrepareComposeOperation(ctx, store.ComposeOperationRequest{AgentID: r.AgentID, RequestID: p.RequestID, Name: r.Name, Action: p.Action, Fingerprint: fingerprint(p), SaveContent: p.Content, SaveEnv: p.EnvContent, ExpectedVersion: version, ExpectedHash: p.ExpectedConfigHash, Create: p.Create, StackID: randomID(), ConfigHash: hash})
+	op, rec, _, e := c.d.DB.PrepareComposeOperation(ctx, store.ComposeOperationRequest{AgentID: r.AgentID, RequestID: p.RequestID, Name: r.Name, Action: p.Action, Fingerprint: fingerprint(p), SaveContent: p.Content, SaveEnv: saveEnv, ExpectedVersion: version, ExpectedHash: p.ExpectedConfigHash, Create: p.Create, StackID: randomID(), ConfigHash: hash})
 	if e != nil {
+		if errors.Is(e, store.ErrConflict) && !p.Create {
+			return nil, c.versionConflictError(ctx, r.AgentID, r.Name, version)
+		}
 		return nil, c.storeError(e, "准备编排操作失败")
 	}
 	var task envelope.ComposeOperationResult
@@ -132,6 +160,9 @@ func (c *Controller) StartOperation(ctx context.Context, r *api.StartOperationRe
 		task = result
 	} else {
 		payload := envelope.ComposeOperationStartPayload{Name: r.Name, RequestID: p.RequestID, Action: p.Action, Services: p.Services, RemoveVolumes: p.RemoveVolumes, IncludeVolumes: p.IncludeVolumes}
+		if !save && len(runProfiles) > 0 {
+			payload.Profiles = runProfiles
+		}
 		if p.Action == "up" {
 			payload.Config = rec.Content
 			payload.Env = rec.EnvContent

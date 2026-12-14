@@ -91,12 +91,16 @@ func writeBareResult(r *ghttp.Request, d Deps) {
 // handleResponse 在 Status==0 且 GetError() 非空时会把 err.Error()
 // 写进 body。我们已写完响应，必须清掉错误，避免二次输出。
 func commit(r *ghttp.Request, log *slog.Logger, status int, body any, code, message string) {
+	commitWithDetails(r, log, status, body, code, message, nil)
+}
+
+func commitWithDetails(r *ghttp.Request, log *slog.Logger, status int, body any, code, message string, details map[string]any) {
 	r.Response.Status = status
 	switch {
 	case body != nil:
 		respondJSON(r.Response.Writer, log, status, body)
 	case code != "":
-		respondErrorCode(r.Response.Writer, log, status, code, message)
+		respondErrorWithDetails(r.Response.Writer, log, status, code, message, details)
 	default:
 		r.Response.WriteHeader(status)
 	}
@@ -146,7 +150,11 @@ func writeBareError(r *ghttp.Request, d Deps, err error) {
 				d.Log.Error("接口返回业务错误", "code", ce.Code, "err", ce.Err())
 			}
 		}
-		commit(r, d.Log, ce.Status, nil, ce.Code, ce.Message)
+		if fromMCP && ce.SafeForMCP {
+			// 仅向进程内 MCP 调度器传递安全错误标记，不暴露给普通外部 HTTP 客户端。
+			r.Response.Writer.Header().Set("X-Arkade-MCP-Safe-Error", "1")
+		}
+		commitWithDetails(r, d.Log, ce.Status, nil, ce.Code, ce.Message, ce.Details)
 		return
 	}
 	// 未归类错误一律按内部错误处理，绝不把原始 err 写进响应。

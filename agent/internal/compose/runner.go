@@ -102,6 +102,9 @@ type Runner struct {
 	//
 	// 因此剔除继承环境中项目 .env 定义的键，以及 Hub/Agent 自身部署变量。
 	EnvExcludeKeys []string
+
+	// Profiles 是本次命令显式启用的 Compose profiles（透传为全局选项 --profile）。
+	Profiles []string
 }
 
 // envFileArgs 返回 --env-file 参数（没有 .env 时为空）。
@@ -151,7 +154,13 @@ func composeArgs(project, envFile string, args ...string) []string {
 }
 
 func composeArgsWithFile(project, configFile, envFile string, args ...string) []string {
-	out := make([]string, 0, len(args)+8)
+	return composeArgsWithOptions(project, configFile, envFile, nil, args...)
+}
+
+// composeArgsWithOptions 拼出 docker compose 的全局选项（-f / --project-name / --env-file / --profile）与子命令。
+// --profile 属于 compose 顶层全局选项，必须放在子命令（up / down / ps / config）之前。
+func composeArgsWithOptions(project, configFile, envFile string, profiles []string, args ...string) []string {
+	out := make([]string, 0, len(args)+len(profiles)*2+8)
 	out = append(out, "compose")
 	if strings.TrimSpace(configFile) != "" {
 		out = append(out, "-f", configFile)
@@ -161,6 +170,11 @@ func composeArgsWithFile(project, configFile, envFile string, args ...string) []
 	}
 	if strings.TrimSpace(envFile) != "" {
 		out = append(out, "--env-file", envFile)
+	}
+	for _, p := range profiles {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, "--profile", p)
+		}
 	}
 	return append(out, args...)
 }
@@ -184,7 +198,7 @@ func composeArgsWithFile(project, configFile, envFile string, args ...string) []
 // 因此 Run 保持 bytes.Buffer 直连 cmd.Stdout/Stderr 的原版形态，
 // 与 RunStream 只共享"参数/环境/超时"的构造逻辑（composeArgs / environ）。
 func (r *Runner) Run(ctx context.Context, project string, timeout time.Duration, args ...string) Result {
-	return r.runArgv(ctx, timeout, composeArgsWithFile(project, r.ConfigFile, r.EnvFile, args...))
+	return r.runArgv(ctx, timeout, composeArgsWithOptions(project, r.ConfigFile, r.EnvFile, r.Profiles, args...))
 }
 
 // RunDocker 执行 **docker 本体**的子命令（不经过 compose）。
@@ -428,7 +442,7 @@ func (r *Runner) RunStream(ctx context.Context, project string, timeout time.Dur
 	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	argv := composeArgsWithFile(project, r.ConfigFile, r.EnvFile, args...)
+	argv := composeArgsWithOptions(project, r.ConfigFile, r.EnvFile, r.Profiles, args...)
 	full := append([]string{r.binary()}, argv...)
 	cmd := exec.CommandContext(runCtx, full[0], argv...)
 	cmd.Dir = r.Dir

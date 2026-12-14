@@ -34,6 +34,7 @@ func newComposeOperationStartHandler(mgr *compose.PullManager) Handler {
 			RemoveVolumes:  p.RemoveVolumes,
 			IncludeVolumes: p.IncludeVolumes,
 			RegistryAuths:  toComposeRegistryAuths(p.RegistryAuths),
+			Profiles:       p.Profiles,
 		}
 		snap, err := mgr.StartOperation(spec, p.Name, p.RequestID)
 		if err != nil {

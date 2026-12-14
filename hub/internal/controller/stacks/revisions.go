@@ -122,7 +122,7 @@ func (c *Controller) DriftResolve(ctx context.Context, r *api.DriftResolveReq) (
 		return nil, c.storeError(err, "编排不存在")
 	}
 	if rec.Version != p.Version {
-		return nil, controller.Failure("conflict", "编排版本已变化，请刷新后再解决漂移")
+		return nil, c.versionConflictError(ctx, r.AgentID, r.Name, p.Version)
 	}
 
 	switch strings.TrimSpace(p.Strategy) {
@@ -146,7 +146,7 @@ func (c *Controller) DriftResolve(ctx context.Context, r *api.DriftResolveReq) (
 			return nil, c.storeError(uerr, "编排不存在")
 		}
 		if !ok {
-			return nil, controller.Failure("conflict", "编排已被他人修改，请刷新后重试")
+			return nil, c.versionConflictError(ctx, r.AgentID, r.Name, p.Version)
 		}
 		_ = c.d.DB.MarkComposeStackSynced(ctx, r.AgentID, r.Name)
 		_ = c.d.DB.RecordComposeRevision(ctx, store.ComposeStackRevision{
@@ -312,7 +312,7 @@ func (c *Controller) RollbackRevision(ctx context.Context, r *api.RevisionRollba
 		return nil, c.storeError(err, "编排不存在")
 	}
 	if cur.Version != p.CurrentVersion {
-		return nil, controller.Failure("conflict", "编排版本已变化，请刷新后再回滚")
+		return nil, c.versionConflictError(ctx, r.AgentID, r.Name, p.CurrentVersion)
 	}
 	rev, err := c.d.DB.GetComposeRevision(ctx, r.AgentID, r.Name, targetVer)
 	if err != nil {
@@ -325,7 +325,7 @@ func (c *Controller) RollbackRevision(ctx context.Context, r *api.RevisionRollba
 		return nil, c.storeError(uerr, "编排不存在")
 	}
 	if !ok {
-		return nil, controller.Failure("conflict", "编排已被他人修改，请刷新后重试")
+		return nil, c.versionConflictError(ctx, r.AgentID, r.Name, p.CurrentVersion)
 	}
 
 	syncOK := false

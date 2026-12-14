@@ -81,21 +81,7 @@ func projectPublicValue(value any, policy publicFieldTree) (any, bool) {
 
 func safeToolResponse(out *response, policy publicFieldTree, tool string) *protocol.CallToolResult {
 	if out.status < 200 || out.status >= 300 {
-		// Hub/Agent errors may echo config, stderr, credentials or user input.
-		code := "operation_failed"
-		switch out.status {
-		case http.StatusBadRequest, http.StatusUnprocessableEntity:
-			code = "bad_request"
-		case http.StatusUnauthorized:
-			code = "unauthorized"
-		case http.StatusForbidden:
-			code = "forbidden"
-		case http.StatusNotFound:
-			code = "not_found"
-		case http.StatusConflict:
-			code = "conflict"
-		}
-		return toolResult(`{"error":{"code":"`+code+`","message":"操作失败；如需详细原因，请在 Arkade 网页查看"}}`, true)
+		return toolResult(buildMCPErrorResponse(out), true)
 	}
 	if out.overflow {
 		return toolResult("接口响应超过 MCP 大小限制；若这是写操作，请查询资源或任务状态，不要盲目重试", true)
@@ -114,8 +100,13 @@ func safeToolResponse(out *response, policy publicFieldTree, tool string) *proto
 	}
 	projected, _ := projectPublicValue(body, policy)
 	result := projected.(map[string]any)
-	if tool == "arkade_get_container_logs" {
+	switch tool {
+	case "arkade_get_container_logs":
 		limitContainerLogs(result)
+	case "arkade_create_stack", "arkade_update_stack", "arkade_delete_stack", "arkade_import_stack", "arkade_adopt_external_stack":
+		enrichStackSaveResult(result, body)
+	case "arkade_deploy_stack", "arkade_update_and_deploy_stack", "arkade_start_stack_operation", "arkade_get_stack_operation":
+		enrichStackOperationResult(result)
 	}
 	safe, err := json.Marshal(result)
 	if err != nil {

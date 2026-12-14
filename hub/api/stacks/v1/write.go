@@ -7,9 +7,10 @@ type CreateReq struct {
 	AgentID string `json:"-" in:"path" name:"agentID"`
 }
 type CreateInput struct {
-	Name       string `json:"name"`
-	Content    string `json:"content"`
-	EnvContent string `json:"env_content"`
+	Name       string    `json:"name"`
+	Content    string    `json:"content"`
+	EnvContent string    `json:"env_content"`
+	Profiles   *[]string `json:"profiles,omitempty"`
 }
 type UpdateReq struct {
 	g.Meta  `path:"/api/agents/{agentID}/stacks/{name}" method:"put"`
@@ -17,9 +18,10 @@ type UpdateReq struct {
 	Name    string `json:"-" in:"path" name:"name"`
 }
 type UpdateInput struct {
-	Content    string  `json:"content"`
-	EnvContent *string `json:"env_content"`
-	Version    int64   `json:"version"`
+	Content    string    `json:"content"`
+	EnvContent *string   `json:"env_content"`
+	Version    int64     `json:"version"`
+	Profiles   *[]string `json:"profiles,omitempty"`
 }
 type DeleteReq struct {
 	g.Meta        `path:"/api/agents/{agentID}/stacks/{name}" method:"delete"`

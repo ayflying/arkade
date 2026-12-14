@@ -90,11 +90,12 @@ func newComposeUpHandler(mgr *compose.Manager) Handler {
 			Content:    p.Content,
 			EnvContent: p.EnvContent,
 			ExpectHash: p.ContentHash,
+			Profiles:   p.Profiles,
 		})
 		if err != nil {
 			return nil, badRequestf("%v", err)
 		}
-		return composeOpResult(ctx, mgr, name), opErrorFromResult(name, res)
+		return composeOpResult(ctx, mgr, name), opErrorFromResultWithManager(mgr, name, res)
 	}
 }
 
@@ -438,6 +439,22 @@ func normalizeComposeName(raw string) (string, error) {
 func opErrorFromResult(name string, res compose.Result) error {
 	if res.ExitCode == 0 {
 		return nil
+	}
+	return wrapComposeFailure(name, res)
+}
+
+// opErrorFromResultWithManager 在命令失败时先按项目规则脱敏并截断尾部输出，
+// 避免同步编排操作失败时把 .env 凭据带入错误信息，同时确保 Hub / MCP 可安全展示排障摘要。
+func opErrorFromResultWithManager(mgr *compose.Manager, name string, res compose.Result) error {
+	if res.ExitCode == 0 && !res.TimedOut {
+		return nil
+	}
+	if mgr != nil {
+		if safeOut, ok := mgr.SanitizeErrorOutput(name, res.Output); ok {
+			res.Output = safeOut
+		} else {
+			res.Output = "（配置含复杂变量插值，为避免泄漏敏感信息已隐藏命令输出；请在服务器排查）"
+		}
 	}
 	return wrapComposeFailure(name, res)
 }

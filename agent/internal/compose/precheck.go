@@ -108,6 +108,7 @@ func (m *Manager) precheckProjectInDir(ctx context.Context, project, workDir, co
 	// .env 的键同样要从继承环境剔除，否则校验看到的插值结果
 	// 与将来真实运行时不同（真实运行会读 .env）。
 	r.EnvExcludeKeys = ParseEnvKeys(envContent)
+	r.Profiles = composeProfilesFrom(ctx)
 
 	args := make([]string, 0, 6)
 	if strings.TrimSpace(workDir) != "" {
@@ -121,6 +122,9 @@ func (m *Manager) precheckProjectInDir(ctx context.Context, project, workDir, co
 	}
 	if res.TimedOut {
 		return PrecheckResult{Reason: "配置校验超时，已拒绝写入"}
+	}
+	if detail, ok := SanitizeComposeOutput(res.Output, content, envContent, r.environ(), 20, 1500); ok && detail != "" {
+		return PrecheckResult{Reason: "compose 无法解析这份配置，已拒绝写入：\n" + detail}
 	}
 	return PrecheckResult{Reason: "compose 无法解析这份配置，已拒绝写入（为避免泄漏环境变量值，不展示解析输出；可本机运行 docker compose config 查看详情）"}
 }

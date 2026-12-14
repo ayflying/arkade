@@ -71,6 +71,8 @@ type OperationSpec struct {
 	IncludeVolumes bool
 	// RegistryAuths 仅当次执行内存透传的一次性镜像仓库凭据；不参与指纹计算，不持久化。
 	RegistryAuths []RegistryAuth
+	// Profiles 是本次操作显式启用的 Compose profiles（透传为 --profile，参与幂等指纹）。
+	Profiles []string
 }
 
 // validActions 是允许的动作集合。
@@ -111,6 +113,14 @@ func normalizeSpec(spec OperationSpec) (OperationSpec, error) {
 		spec.Services = out
 	}
 
+	if len(spec.Profiles) > 0 {
+		profiles, perr := NormalizeProfiles(spec.Profiles)
+		if perr != nil {
+			return OperationSpec{}, perr
+		}
+		spec.Profiles = profiles
+	}
+
 	switch spec.Action {
 	case ActionUp:
 		if strings.TrimSpace(spec.Config) == "" {
@@ -122,6 +132,7 @@ func normalizeSpec(spec OperationSpec) (OperationSpec, error) {
 		spec.IncludeVolumes = false
 	case ActionBackup:
 		spec.Services = nil
+		spec.Profiles = nil
 		spec.RemoveVolumes = false
 	default:
 		spec.IncludeVolumes = false
@@ -162,6 +173,7 @@ func (spec OperationSpec) fingerprint(name string) string {
 		Name          string
 		Action        string
 		Services      []string
+		Profiles      []string
 		RemoveVolumes bool
 		Include       bool
 		ExpectHash    string
@@ -171,6 +183,7 @@ func (spec OperationSpec) fingerprint(name string) string {
 		Name:          name,
 		Action:        spec.Action,
 		Services:      spec.Services,
+		Profiles:      spec.Profiles,
 		RemoveVolumes: spec.RemoveVolumes,
 		Include:       spec.IncludeVolumes,
 		ExpectHash:    spec.ExpectHash,
@@ -219,6 +232,9 @@ type execResult struct {
 // 全程通过 ctx 里的 observer 广播真实命令与输出；
 // 每个动作都调用**原 Manager 方法**，语义与同步接口完全一致。
 func (m *Manager) execute(ctx context.Context, name string, spec OperationSpec) (execResult, error) {
+	if len(spec.Profiles) > 0 {
+		ctx = WithComposeProfiles(ctx, spec.Profiles)
+	}
 	switch spec.Action {
 	case ActionUp:
 		res, err := m.ApplyProject(ctx, ProjectSpec{
@@ -226,6 +242,7 @@ func (m *Manager) execute(ctx context.Context, name string, spec OperationSpec) 
 			Content:    spec.Config,
 			EnvContent: spec.Env,
 			ExpectHash: spec.ExpectHash,
+			Profiles:   spec.Profiles,
 		})
 		return execResult{ExitCode: res.ExitCode}, err
 

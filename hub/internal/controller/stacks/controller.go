@@ -45,7 +45,7 @@ func (c *Controller) check(ctx context.Context, agent, name string, need user.Pe
 	}
 	if name != "" {
 		if err := comp.ValidateName(name); err != nil {
-			return controller.Failure("bad_request", err.Error())
+			return controller.PublicFailure("bad_request", err.Error())
 		}
 	}
 	return nil
@@ -53,9 +53,9 @@ func (c *Controller) check(ctx context.Context, agent, name string, need user.Pe
 func (c *Controller) storeError(err error, message string) error {
 	switch {
 	case errors.Is(err, store.ErrNotFound):
-		return controller.Failure("not_found", message)
+		return controller.PublicFailure("not_found", message)
 	case errors.Is(err, store.ErrConflict):
-		return controller.Failure("conflict", "名称已被占用，请换一个")
+		return controller.PublicFailure("conflict", "名称已被占用，请换一个")
 	default:
 		c.d.Log.Error("管理接口数据库操作失败", "err", err)
 		return controller.Failure("internal", "数据库操作失败").WithErr(err)

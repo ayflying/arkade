@@ -24,6 +24,7 @@ import type { FormInst, FormRules } from 'naive-ui'
 import PageHeader from '@/components/common/PageHeader.vue'
 import CodeEditor from '@/components/common/CodeEditor.vue'
 import StackEnvEditor from '@/components/stack/StackEnvEditor.vue'
+import StackProfilesEditor from '@/components/stack/StackProfilesEditor.vue'
 import StackOperationModal from '@/components/stack/StackOperationModal.vue'
 import { useCurrentAgent } from '@/composables/useCurrentAgent'
 import { toastSuccess, toastWarning } from '@/utils/feedback'
@@ -328,6 +329,14 @@ onUnmounted(() => {
               :max-height="560"
             />
           </div>
+        </n-form-item>
+
+        <n-form-item label="启用 Profiles">
+          <stack-profiles-editor
+            :compose-content="form.content"
+            v-model:env-content="form.envContent"
+            :disabled="submitting"
+          />
         </n-form-item>
 
         <!--

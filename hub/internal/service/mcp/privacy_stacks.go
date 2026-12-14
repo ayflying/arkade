@@ -27,9 +27,9 @@ func stackPublicFields(tool string) []string {
 	case "arkade_list_stack_containers":
 		return stackContainerFields([]string{"agent_id"})
 	case "arkade_create_stack", "arkade_update_stack":
-		return stackViewFields([]string{"sync_ok", "result.status"}, "stack")
+		return stackViewFields([]string{"sync_ok", "error", "result.status"}, "stack")
 	case "arkade_delete_stack":
-		return []string{"name", "sync_ok", "result.status", "config_hash"}
+		return []string{"name", "sync_ok", "error", "result.status", "config_hash"}
 	case "arkade_deploy_stack", "arkade_update_and_deploy_stack", "arkade_start_stack_operation":
 		return stackOperationFields()
 	case "arkade_get_stack_operation":
@@ -48,11 +48,11 @@ func stackPublicFields(tool string) []string {
 		// RetryAdoptRes has only a human-readable message.
 		return []string{}
 	case "arkade_preview_stack_import":
-		return []string{"name", "can_import", "config_hash"}
+		return []string{"name", "can_import", "config_hash", "blockers.[]", "warnings.[]"}
 	case "arkade_preview_external_stack_adopt":
-		return []string{"can_import", "config_hash"}
+		return []string{"can_import", "config_hash", "blockers.[]", "warnings.[]"}
 	case "arkade_import_stack", "arkade_adopt_external_stack":
-		return stackViewFields([]string{"sync_ok", "adopted"}, "stack")
+		return stackViewFields([]string{"sync_ok", "adopted", "error"}, "stack")
 	case "arkade_copy_external_stack_config":
 		return stackViewFields([]string{"data_included", "started", "source_preserved"}, "stack")
 	default:
@@ -65,6 +65,7 @@ func stackViewFields(fields []string, prefix string) []string {
 		prefix+".agent_id", prefix+".name", prefix+".managed", prefix+".auto_adopt_status",
 		prefix+".status", prefix+".config_hash", prefix+".remote_hash", prefix+".drift",
 		prefix+".running", prefix+".total", prefix+".version", prefix+".updated_at", prefix+".synced_at",
+		prefix+".available_profiles.[]", prefix+".active_profiles.[]",
 	)
 }
 
@@ -87,7 +88,9 @@ func stackContainerFields(fields []string) []string {
 func stackOperationFields() []string {
 	return []string{
 		"task.task_id", "task.name", "task.action", "task.status", "task.started_at", "task.finished_at",
-		"task.stack_version", "task.record_removed",
+		"task.stack_version", "task.record_removed", "task.exit_code", "task.error", "task.sync_warning",
+		"task.next_cursor", "task.truncated", "task.updated_services.[]",
+		"task.output.seq", "task.output.stream", "task.output.text",
 	}
 }
 

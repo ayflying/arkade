@@ -8,7 +8,6 @@ package compose
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -99,6 +98,8 @@ type ProjectSpec struct {
 	// 校验用 HashProject(Content, EnvContent)，而不是 Hash(Content)：
 	// 否则改了 .env 却不会触发"配置已偏离"，用户看到的一致性是假的。
 	ExpectHash string
+	// Profiles 是本次部署显式启用的 Compose profiles（透传为 --profile）。
+	Profiles []string
 }
 
 // ApplyProject 落盘 compose.yml 与 .env 并启动。
@@ -133,6 +134,16 @@ func (m *Manager) applyLocked(ctx context.Context, n string, spec ProjectSpec) (
 	// （包括 down/stop 这类本应能救场的命令），用户就被卡住了。
 	if err := ValidateEnvContent(spec.EnvContent); err != nil {
 		return Result{}, err
+	}
+	profiles, err := NormalizeProfiles(spec.Profiles)
+	if err != nil {
+		return Result{}, err
+	}
+	if len(profiles) == 0 {
+		profiles = composeProfilesFrom(ctx)
+	}
+	if len(profiles) > 0 {
+		ctx = WithComposeProfiles(ctx, profiles)
 	}
 
 	// **安全闸门：不许按同名接管外部项目。**
@@ -185,14 +196,27 @@ func (m *Manager) applyLocked(ctx context.Context, n string, spec ProjectSpec) (
 	// 校验在临时目录里完成，正式文件一个字节都没动。
 	pc := m.checkConfig(ctx, n, spec.Content, spec.EnvContent)
 	if !pc.OK {
-		return Result{}, errors.New(pc.Reason)
+		return Result{}, safeErr("%s", pc.Reason)
 	}
 
 	// 两个文件一起提交：任一失败都不会留下"新编排 + 旧 env"的半写状态。
 	if _, _, err := m.ws.CommitProject(n, spec.Content, spec.EnvContent); err != nil {
 		return Result{}, err
 	}
-	return m.run(ctx, n, TimeoutLong, "up", "-d", "--remove-orphans"), nil
+
+	// 配置本身已合法落盘；若所有服务都声明了 profiles 但未启用任何匹配项，
+	// 直接给出可行动的 SafeError（避免 compose up 静默报 no service selected）。
+	if err := CheckUpProfiles(spec.Content, spec.EnvContent, profiles); err != nil {
+		return Result{ExitCode: -1, Output: err.Error()}, err
+	}
+
+	res := m.run(ctx, n, TimeoutLong, "up", "-d", "--remove-orphans")
+	if res.ExitCode != 0 {
+		if perr := TranslateUpFailure(res.Output, spec.Content, spec.EnvContent, profiles); perr != nil {
+			return res, perr
+		}
+	}
+	return res, nil
 }
 
 // projectHash 计算某个已落盘项目的**联合哈希**（compose.yml + .env）。
@@ -277,11 +301,12 @@ func (m *Manager) Down(ctx context.Context, name string, removeVolumes bool) (Re
 		if err := m.requireExists(n); err != nil {
 			return Result{}, err
 		}
+		runCtx := m.ctxWithAllProfilesIfDeclared(ctx, n)
 		args := []string{"down"}
 		if removeVolumes {
 			args = append(args, "-v")
 		}
-		return m.run(ctx, n, TimeoutLong, args...), nil
+		return m.run(runCtx, n, TimeoutLong, args...), nil
 	})
 }
 
@@ -389,11 +414,12 @@ func (m *Manager) RemoveWithVolumes(ctx context.Context, name string, removeVolu
 	}
 
 	return m.lockedRun(ctx, n, func() (Result, error) {
+		runCtx := m.ctxWithAllProfilesIfDeclared(ctx, n)
 		args := []string{"down"}
 		if removeVolumes {
 			args = append(args, "-v")
 		}
-		res := m.run(ctx, n, TimeoutLong, args...)
+		res := m.run(runCtx, n, TimeoutLong, args...)
 
 		if res.ExitCode != 0 {
 			// 安全语义：失败即保留，让用户能重试或自行排查。
@@ -572,7 +598,11 @@ func (m *Manager) Status(ctx context.Context, name string) (ProjectStatus, error
 // List 与 Status 都需要这段逻辑，抽出来避免两处实现出现细微差异
 // （例如一处把 ps 失败当作 stopped、另一处当作 unknown）。
 func (m *Manager) fillStatus(ctx context.Context, name, cfgPath string, ps *ProjectStatus) {
-	res := m.run(ctx, name, TimeoutShort, "ps", "--format", "json")
+	runCtx := ctx
+	if len(composeProfilesFrom(ctx)) == 0 && projectHasDeclaredProfiles(cfgPath) {
+		runCtx = WithComposeProfiles(ctx, []string{"*"})
+	}
+	res := m.run(runCtx, name, TimeoutShort, "ps", "--format", "json")
 	entries := parsePSJson(res.Stdout)
 	ps.Running, ps.Total = serviceStats(ps.Services, entries)
 	if res.ExitCode != 0 && len(entries) == 0 {
@@ -640,6 +670,7 @@ func (m *Manager) run(ctx context.Context, name string, timeout time.Duration, a
 	}
 	r := m.runnerFor(name)
 	r.Dir = dir
+	r.Profiles = composeProfilesFrom(ctx)
 	return r.Run(ctx, name, timeout, args...)
 }
 
@@ -655,7 +686,31 @@ func (m *Manager) runStream(ctx context.Context, name string, timeout time.Durat
 	}
 	r := m.runnerFor(name)
 	r.Dir = dir
+	r.Profiles = composeProfilesFrom(ctx)
 	return r.RunStream(ctx, name, timeout, sink, args...)
+}
+
+// ctxWithAllProfilesIfDeclared 在调用方未显式指定 profiles 且编排文件声明了 profiles 时，
+// 补齐 --profile "*"，确保 down / remove 能够覆盖所有通过 profile 启动的容器。
+func (m *Manager) ctxWithAllProfilesIfDeclared(ctx context.Context, name string) context.Context {
+	if len(composeProfilesFrom(ctx)) > 0 {
+		return ctx
+	}
+	cfgPath, err := m.ws.ComposePath(name)
+	if err != nil || !projectHasDeclaredProfiles(cfgPath) {
+		return ctx
+	}
+	return WithComposeProfiles(ctx, []string{"*"})
+}
+
+// SanitizeErrorOutput 使用当前项目的脱敏规则对同步命令失败输出做脱敏并保留尾部，
+// 供上层（含 MCP）安全返回排障摘要；脱敏器不可用时 fail-closed 返回 false。
+func (m *Manager) SanitizeErrorOutput(name, output string) (string, bool) {
+	red, err := m.buildRedactor(name)
+	if err != nil {
+		return "", false
+	}
+	return redactAndTail(output, red, 20, 1500), true
 }
 
 // appendServices 把服务名列表追加到参数尾部（空列表时不追加任何东西）。

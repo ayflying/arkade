@@ -17,9 +17,10 @@ type OperationInput struct {
 	Services           []string `json:"services,omitempty"`
 	RemoveVolumes      bool     `json:"remove_volumes,omitempty"`
 	IncludeVolumes     bool     `json:"include_volumes,omitempty"`
-	Content            *string  `json:"content,omitempty"`
-	EnvContent         *string  `json:"env_content,omitempty"`
-	Version            int64    `json:"version,omitempty"`
+	Content            *string   `json:"content,omitempty"`
+	EnvContent         *string   `json:"env_content,omitempty"`
+	Profiles           *[]string `json:"profiles,omitempty"`
+	Version            int64     `json:"version,omitempty"`
 	ExpectedConfigHash string   `json:"expected_config_hash,omitempty"`
 	Create             bool     `json:"create,omitempty"`
 }

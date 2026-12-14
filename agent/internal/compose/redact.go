@@ -356,3 +356,63 @@ func sanitizeLine(line string, r *redactor) string {
 
 // noiseLinePlaceholder 是敏感错误行被隐藏后的占位文案。
 const noiseLinePlaceholder = "（该行可能包含敏感配置内容，已隐藏）"
+
+// SanitizeComposeOutput 对 compose 命令输出（如 precheck / 同步 up 失败 stderr）做统一脱敏并保留尾部。
+//
+// 安全边界（fail-closed）：
+//   - 只要 .env 含无法确定真实值的插值/转义，或 compose.yml 无法解析出内联秘密，
+//     就返回 ("", false)，由调用方退回固定安全提示，绝不回显未脱敏原文。
+//   - 成功时每行均经过 sanitizeLine（先整行噪声拦截，再按长度降序字面值替换），
+//     并截取尾部 maxLines 行、不超过 maxRunes 字符，聚焦真正报错原因。
+func SanitizeComposeOutput(output, content, envContent string, environ []string, maxLines, maxRunes int) (string, bool) {
+	secrets := make([]string, 0, 16)
+	secrets = append(secrets, inheritedSecrets(environ)...)
+
+	if envContent != "" {
+		vals, ok := envValues(envContent)
+		if !ok {
+			return "", false
+		}
+		secrets = append(secrets, vals...)
+	}
+	if strings.TrimSpace(content) != "" {
+		inline, err := composeInlineSecrets(content)
+		if err != nil {
+			return "", false
+		}
+		secrets = append(secrets, inline...)
+	}
+
+	return redactAndTail(output, newRedactor(secrets), maxLines, maxRunes), true
+}
+
+// redactAndTail 使用给定脱敏器逐行脱敏并保留非空尾部行。
+func redactAndTail(output string, red *redactor, maxLines, maxRunes int) string {
+	trimmed := strings.TrimSpace(output)
+	if trimmed == "" {
+		return ""
+	}
+	rawLines := strings.Split(strings.ReplaceAll(trimmed, "\r\n", "\n"), "\n")
+	lines := make([]string, 0, len(rawLines))
+	for _, raw := range rawLines {
+		line := strings.TrimSpace(raw)
+		if line == "" {
+			continue
+		}
+		lines = append(lines, sanitizeLine(line, red))
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	if maxLines > 0 && len(lines) > maxLines {
+		lines = lines[len(lines)-maxLines:]
+	}
+	joined := strings.Join(lines, "\n")
+	if maxRunes > 0 {
+		runes := []rune(joined)
+		if len(runes) > maxRunes {
+			joined = "…" + string(runes[len(runes)-maxRunes:])
+		}
+	}
+	return joined
+}

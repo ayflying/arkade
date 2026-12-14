@@ -77,6 +77,10 @@ export interface StackSummary {
    * 那边是「Hub 判定这个外部项目不能接管」，这边是「接管动作已经发起但失败了」。
    */
   sync_hint?: string
+  /** compose.yml 中声明的可选 profiles */
+  available_profiles?: string[]
+  /** .env 中 COMPOSE_PROFILES 当前启用的 profiles */
+  active_profiles?: string[]
   /** 所属 Agent id */
   agent_id: string
 }
@@ -379,6 +383,8 @@ export interface StackSyncResult {
   sync_ok: boolean
   /** 未同步成功时的中文说明，直接展示给用户 */
   sync_hint?: string
+  /** 同步失败时的脱敏错误摘要 */
+  error?: string
 }
 
 /** POST /api/agents/{id}/stacks 请求体：新建编排 */
@@ -394,6 +400,8 @@ export interface CreateStackRequest {
    * 内容里可能有密码，因此绝不写入任何浏览器存储，离开页面即丢弃。
    */
   env_content: string
+  /** 可选：启用的 Compose profiles（会自动同步到 .env 的 COMPOSE_PROFILES） */
+  profiles?: string[]
 }
 
 /**
@@ -429,6 +437,8 @@ export interface UpdateStackRequest {
    * 因此只有在用户**真的动过** .env 编辑器时才带上这个字段。
    */
   env_content?: string
+  /** 可选：启用的 Compose profiles（会自动同步到 .env 的 COMPOSE_PROFILES） */
+  profiles?: string[]
 }
 
 /**

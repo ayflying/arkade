@@ -166,6 +166,8 @@ type ComposeSpecPayload struct {
 	// RegistryAuths 可选：Hub 匹配到的本次编排涉及仓库的一次性凭据。
 	// Agent 通过临时 0700 DOCKER_CONFIG 目录注入子进程并在命令结束后立即销毁。
 	RegistryAuths []RegistryAuth `json:"registry_auths,omitempty"`
+	// Profiles 可选：本次操作显式启用的 Compose profiles（透传为 --profile）。
+	Profiles []string `json:"profiles,omitempty"`
 }
 
 // ComposePreviewPayload 是"能否导入某个外部编排"的预检请求。

@@ -8,7 +8,18 @@ import (
 )
 
 func StackViewOf(rec store.ComposeStack, remote *envelope.ComposeProjectSummary) api.StackView {
-	v := api.StackView{AgentID: rec.AgentID, Name: rec.Name, Managed: true, ConfigHash: rec.ConfigHash, Version: rec.Version, UpdatedAt: rec.UpdatedAt.Unix(), Services: []string{}, Status: "offline"}
+	v := api.StackView{
+		AgentID:           rec.AgentID,
+		Name:              rec.Name,
+		Managed:           true,
+		ConfigHash:        rec.ConfigHash,
+		Version:           rec.Version,
+		UpdatedAt:         rec.UpdatedAt.Unix(),
+		Services:          []string{},
+		Status:            "offline",
+		AvailableProfiles: ParseComposeProfiles(rec.Content),
+		ActiveProfiles:    ActiveProfilesFromEnv(rec.EnvContent),
+	}
 	if !rec.SyncedAt.IsZero() {
 		v.SyncedAt = rec.SyncedAt.Unix()
 	}

@@ -45,22 +45,21 @@ func (c *Controller) PatchEnv(ctx context.Context, r *api.PatchEnvReq) (*api.Pat
 	}
 	totalOps := len(p.Updates) + len(p.Deletes)
 	if p.Version <= 0 || totalOps == 0 || totalOps > 128 {
-		return nil, controller.Failure("bad_request", "必须提供当前版本及 1 至 128 个待更新或删除的变量")
+		return nil, controller.PublicFailure("bad_request", "必须提供当前版本及 1 至 128 个待更新或删除的变量")
 	}
 	old, err := c.d.DB.GetComposeStack(ctx, r.AgentID, r.Name)
 	if err != nil {
 		return nil, c.storeError(err, "编排不存在")
 	}
-	conflict := controller.Failure("conflict", "编排版本已变化，请重新读取后再保存")
 	if old.Version != p.Version {
-		return nil, conflict
+		return nil, c.versionConflictError(ctx, r.AgentID, r.Name, p.Version)
 	}
 	env, changed, deleted, err := comp.PatchEnv(old.EnvContent, p.Updates, p.Deletes)
 	if err != nil {
-		return nil, controller.Failure("bad_request", err.Error())
+		return nil, controller.PublicFailure("bad_request", err.Error())
 	}
 	if err := comp.ValidateEnv(env); err != nil {
-		return nil, controller.Failure("bad_request", err.Error())
+		return nil, controller.PublicFailure("bad_request", err.Error())
 	}
 	if changed == nil {
 		changed = []string{}
@@ -77,7 +76,7 @@ func (c *Controller) PatchEnv(ctx context.Context, r *api.PatchEnvReq) (*api.Pat
 		return nil, controller.Failure("internal", "保存环境变量失败")
 	}
 	if !ok {
-		return nil, conflict
+		return nil, c.versionConflictError(ctx, r.AgentID, r.Name, p.Version)
 	}
 	return &api.PatchEnvRes{Version: rec.Version, ChangedKeys: changed, DeletedKeys: deleted}, nil
 }
@@ -92,20 +91,19 @@ func (c *Controller) ReplaceEnv(ctx context.Context, r *api.ReplaceEnvReq) (*api
 		return nil, controller.Failure("bad_request", "环境变量替换请求格式无效")
 	}
 	if p.Version <= 0 || p.EnvContent == nil {
-		return nil, controller.Failure("bad_request", "必须提供当前版本及 env_content（传空字符串表示清空 .env）")
+		return nil, controller.PublicFailure("bad_request", "必须提供当前版本及 env_content（传空字符串表示清空 .env）")
 	}
 	env := *p.EnvContent
 	keys, err := comp.ListEnvKeys(env)
 	if err != nil {
-		return nil, controller.Failure("bad_request", err.Error())
+		return nil, controller.PublicFailure("bad_request", err.Error())
 	}
 	old, err := c.d.DB.GetComposeStack(ctx, r.AgentID, r.Name)
 	if err != nil {
 		return nil, c.storeError(err, "编排不存在")
 	}
-	conflict := controller.Failure("conflict", "编排版本已变化，请重新读取后再保存")
 	if old.Version != p.Version {
-		return nil, conflict
+		return nil, c.versionConflictError(ctx, r.AgentID, r.Name, p.Version)
 	}
 	hasEnv := strings.TrimSpace(env) != ""
 	if old.EnvContent == env {
@@ -116,7 +114,7 @@ func (c *Controller) ReplaceEnv(ctx context.Context, r *api.ReplaceEnvReq) (*api
 		return nil, controller.Failure("internal", "保存环境变量失败")
 	}
 	if !ok {
-		return nil, conflict
+		return nil, c.versionConflictError(ctx, r.AgentID, r.Name, p.Version)
 	}
 	return &api.ReplaceEnvRes{Version: rec.Version, HasEnv: hasEnv, Keys: keys}, nil
 }
