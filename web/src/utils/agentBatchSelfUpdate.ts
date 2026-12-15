@@ -1,10 +1,10 @@
 /**
- * 服务器列表「一键更新」纯逻辑模块（筛选、排序、编排、汇总）
+ * 服务器列表「一键更新」纯逻辑模块（筛选、编排、汇总）
  *
  * 设计要点：
- * 1. **远程优先、本机殿后**：若目标中包含内置本机（agent-local，与 Hub 同宿主机），
- *    必须先向所有远程在线服务器提交 POST /self-update，等全部远程下发完成后
- *    最后再提交 agent-local，避免 Hub 重启提前打断后续远程节点的下发请求。
+ * 1. **只更新远程 Agent，不更新 Hub 本机（agent-local）**：
+ *    用户通常先升级 Hub 再进界面一键把所有远程 Agent 追平，跳过内置本机可避免
+ *    一键更新把正在看页面的 Hub 自己重启断连；若需更新 Hub 本机，仍可通过该行单独点击「更新」。
  * 2. **与单行更新完全复用同一套提交/观察契约**：本模块只负责批量筛选、并发调度
  *    与结果汇总，具体的 submit / watch 由页面注入并与单行更新共享。
  * 3. **提前占位防重复提交**：一旦用户确认，调用方立即把所有目标加入 updatingIds；
@@ -28,6 +28,7 @@ function isDisabledAgent(agent: Agent): boolean {
 }
 
 export interface BatchSelfUpdateSkipped {
+  local: number
   offline: number
   disabled: number
   updating: number
@@ -35,22 +36,22 @@ export interface BatchSelfUpdateSkipped {
 }
 
 export interface BatchSelfUpdateSelection {
-  /** 可更新目标（已排序：所有远程服务器在前，agent-local 若存在则固定在最后） */
+  /** 可更新的在线远程 Agent 目标列表 */
   targets: Agent[]
   skipped: BatchSelfUpdateSkipped
 }
 
 /**
- * 按与单行「更新」按钮完全一致的规则筛选可更新目标，并将内置本机排至末尾。
+ * 筛选可一键更新的远程 Agent：仅保留在线、未禁用、空闲且非 Hub 本机（agent-local）的节点。
  */
 export function selectBatchSelfUpdateTargets(
   agents: readonly Agent[],
   updatingIds: ReadonlySet<string>,
   busyId: string
 ): BatchSelfUpdateSelection {
-  const remote: Agent[] = []
-  const local: Agent[] = []
+  const targets: Agent[] = []
   const skipped: BatchSelfUpdateSkipped = {
+    local: 0,
     offline: 0,
     disabled: 0,
     updating: 0,
@@ -58,6 +59,10 @@ export function selectBatchSelfUpdateTargets(
   }
 
   for (const agent of agents) {
+    if (agent.id === LOCAL_AGENT_ID) {
+      skipped.local++
+      continue
+    }
     if (updatingIds.has(agent.id)) {
       skipped.updating++
       continue
@@ -74,21 +79,14 @@ export function selectBatchSelfUpdateTargets(
       skipped.offline++
       continue
     }
-    if (agent.id === LOCAL_AGENT_ID) {
-      local.push(agent)
-    } else {
-      remote.push(agent)
-    }
+    targets.push(agent)
   }
 
-  return {
-    targets: [...remote, ...local],
-    skipped
-  }
+  return { targets, skipped }
 }
 
 /**
- * 构造一键更新的二次确认弹窗文案：写清目标清单、当前版本、跳过数量与本机顺序。
+ * 构造一键更新的二次确认弹窗文案：写清目标远程 Agent 清单、当前版本与跳过数量。
  */
 export function formatBatchSelfUpdateConfirm(
   targets: readonly Agent[],
@@ -105,16 +103,12 @@ export function formatBatchSelfUpdateConfirm(
   }
 
   const lines: string[] = [
-    `将为以下 ${targets.length} 台在线服务器拉取并重建 Arkade 组件镜像：`,
+    `将为以下 ${targets.length} 台在线远程 Agent 拉取并重建镜像（不包含 Hub 本机）：`,
     listed.join('\n')
   ]
 
-  const hasLocal = targets.some((a) => a.id === LOCAL_AGENT_ID)
-  if (hasLocal && targets.length > 1) {
-    lines.push('将先向远程服务器下发更新，最后再更新内置本机，避免 Hub 重启中断下发。')
-  }
-
   const skipParts: string[] = []
+  if (skipped.local > 0) skipParts.push('Hub 本机（不参与一键更新）')
   if (skipped.offline > 0) skipParts.push(`${skipped.offline} 台离线/待接入`)
   if (skipped.disabled > 0) skipParts.push(`${skipped.disabled} 台已禁用`)
   if (skipped.updating > 0) skipParts.push(`${skipped.updating} 台已在更新中`)
@@ -123,7 +117,7 @@ export function formatBatchSelfUpdateConfirm(
     lines.push(`本次自动跳过：${skipParts.join('、')}。`)
   }
 
-  lines.push('过程中各服务器连接可能短暂中断；你的业务容器、数据卷与编排配置均不会被删除。')
+  lines.push('过程中各 Agent 连接可能短暂中断；你的业务容器、数据卷与编排配置均不会被删除。')
   return lines.join('\n\n')
 }
 
@@ -145,21 +139,18 @@ export interface BatchSelfUpdateItemResult {
 }
 
 export interface BatchSelfUpdateHandlers {
-  /** 向单台服务器提交自更新请求 */
+  /** 向单台 Agent 提交自更新请求 */
   submit: (agent: Agent) => Promise<BatchSubmitOutcome>
-  /** 持续观察已受理（或断线未确认）的服务器直到出结果 */
+  /** 持续观察已受理（或断线未确认）的 Agent 直到出结果 */
   watch: (agent: Agent, requestId?: string) => Promise<BatchWatchOutcome>
-  /** 单台服务器尘埃落定时的回调（用于即时释放该行更新状态与刷新进度计数） */
+  /** 单台 Agent 尘埃落定时的回调（用于即时释放该行更新状态与刷新进度计数） */
   onSettled?: (result: BatchSelfUpdateItemResult) => void
-  /** 远程提交并发上限，默认 4，避免一次打爆 Hub 连接数 */
+  /** 提交并发上限，默认 4，避免一次打爆 Hub 连接数 */
   submitConcurrency?: number
 }
 
 /**
- * 执行批量自更新：
- * 1. 先按受控并发向全部远程节点提交，提交受理后立即并发进入各自观察流程；
- * 2. 所有远程节点的提交请求全部返回后，再提交内置本机（agent-local）；
- * 3. 等待本批所有节点观察完成并返回逐台结果（保持输入顺序）。
+ * 以受控并发批量提交远程 Agent 自更新并并行观察结果，返回与输入等长的逐台结论。
  */
 export async function executeBatchSelfUpdate(
   targets: readonly Agent[],
@@ -194,33 +185,15 @@ export async function executeBatchSelfUpdate(
     watchPromises.push(watchTask)
   }
 
-  const remoteIndices: number[] = []
-  const localIndices: number[] = []
-  targets.forEach((agent, idx) => {
-    if (agent.id === LOCAL_AGENT_ID) {
-      localIndices.push(idx)
-    } else {
-      remoteIndices.push(idx)
-    }
-  })
-
-  // 阶段 1：受控并发提交所有远程服务器
   let cursor = 0
-  const workerCount = Math.min(concurrency, remoteIndices.length)
+  const workerCount = Math.min(concurrency, targets.length)
   const workers = Array.from({ length: workerCount }, async () => {
-    while (cursor < remoteIndices.length) {
-      const idx = remoteIndices[cursor++]!
+    while (cursor < targets.length) {
+      const idx = cursor++
       await submitOne(idx, targets[idx]!)
     }
   })
   await Promise.all(workers)
-
-  // 阶段 2：远程全部提交完成后，再提交内置本机（Hub 宿主机）
-  for (const idx of localIndices) {
-    await submitOne(idx, targets[idx]!)
-  }
-
-  // 等待全部观察完成
   await Promise.all(watchPromises)
   return results
 }
@@ -246,7 +219,7 @@ export function summarizeBatchSelfUpdate(
   if (failed.length === 0 && unconfirmed.length === 0) {
     return {
       level: 'success',
-      message: `一键更新完成：${updated.length} 台服务器均已更新到新版本`
+      message: `一键更新完成：${updated.length} 台 Agent 均已更新到新版本`
     }
   }
 

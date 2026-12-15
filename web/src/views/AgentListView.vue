@@ -76,7 +76,7 @@ const batchUpdating = ref(false)
 const batchTotal = ref(0)
 const batchCompleted = ref(0)
 
-/** 当前可一键更新的目标与跳过统计（远程在前、内置本机在后） */
+/** 当前可一键更新的在线远程 Agent 与跳过统计（不包含 Hub 本机） */
 const batchSelection = computed(() =>
   selectBatchSelfUpdateTargets(store.agents, updatingIds.value, busyId.value)
 )
@@ -88,21 +88,21 @@ const batchUpdateDisabled = computed(
 const batchUpdateLabel = computed(() => {
   if (batchUpdating.value) return `更新中 (${batchCompleted.value}/${batchTotal.value})`
   const count = batchSelection.value.targets.length
-  return count > 0 ? `一键更新 (${count})` : '一键更新'
+  return count > 0 ? `一键更新 Agent (${count})` : '一键更新 Agent'
 })
 
 const batchUpdateHint = computed(() => {
   if (batchUpdating.value) {
-    return `正在批量更新 ${batchTotal.value} 台服务器（已完成 ${batchCompleted.value}/${batchTotal.value}）`
+    return `正在批量更新 ${batchTotal.value} 台远程 Agent（已完成 ${batchCompleted.value}/${batchTotal.value}）`
   }
   const count = batchSelection.value.targets.length
   if (count > 0) {
-    return `依次向 ${count} 台在线且未禁用的服务器下发 Arkade 组件更新（含本机时最后更新本机）`
+    return `一键更新 ${count} 台在线且未禁用的远程 Agent（不包含 Hub 本机）`
   }
   if (batchSelection.value.skipped.updating > 0) {
-    return '当前所有在线服务器均已在更新中'
+    return '当前所有在线远程 Agent 均已在更新中'
   }
-  return '当前没有可更新的在线服务器'
+  return '当前没有可更新的在线远程 Agent（一键更新不包含 Hub 本机）'
 })
 
 /** 编辑弹窗 */
@@ -446,10 +446,9 @@ async function handleSelfUpdate(agent: Agent): Promise<void> {
 }
 
 /**
- * 一键更新所有当前在线且未禁用的服务器。
+ * 一键更新所有当前在线且未禁用的远程 Agent（跳过内置本机 Hub）。
  *
- * 复用与单行更新完全一致的提交/观察逻辑，并由 executeBatchSelfUpdate 保证
- * 远程节点全部提交后再触发内置本机（agent-local），避免 Hub 重启打断下发。
+ * 复用与单行更新完全一致的提交/观察逻辑，互不重复提交。
  */
 async function handleBatchSelfUpdate(): Promise<void> {
   if (batchUpdating.value) return
@@ -459,24 +458,24 @@ async function handleBatchSelfUpdate(): Promise<void> {
     busyId.value
   )
   if (targets.length === 0) {
-    toastWarning('当前没有可更新的在线服务器。')
+    toastWarning('当前没有可更新的在线远程 Agent。')
     return
   }
 
   const confirmed = await confirmAction({
-    title: `确认一键更新 ${targets.length} 台服务器？`,
+    title: `确认一键更新 ${targets.length} 台远程 Agent？`,
     content: formatBatchSelfUpdateConfirm(targets, skipped),
     positiveText: `开始更新 (${targets.length})`,
     negativeText: '取消'
   })
   if (!confirmed || batchUpdating.value) return
 
-  // 确认后再按最新状态复核一次，剔除确认期间离线或已被单行触发的服务器
+  // 确认后再按最新状态复核一次，剔除确认期间离线或已被单行触发的节点
   const latest = selectBatchSelfUpdateTargets(store.agents, updatingIds.value, busyId.value).targets
   const confirmedIds = new Set(targets.map((a) => a.id))
   const finalTargets = latest.filter((a) => confirmedIds.has(a.id))
   if (finalTargets.length === 0) {
-    toastWarning('目标服务器状态已变化，当前没有可更新的在线服务器。')
+    toastWarning('目标 Agent 状态已变化，当前没有可更新的在线远程 Agent。')
     return
   }
 
@@ -491,7 +490,7 @@ async function handleBatchSelfUpdate(): Promise<void> {
   batchUpdating.value = true
   batchTotal.value = finalTargets.length
   batchCompleted.value = 0
-  toastSuccess(`已开始一键更新 ${finalTargets.length} 台服务器，正在逐台下发并确认结果。`)
+  toastSuccess(`已开始一键更新 ${finalTargets.length} 台远程 Agent，正在下发并确认结果。`)
 
   try {
     const results = await executeBatchSelfUpdate(finalTargets, {
