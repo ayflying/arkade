@@ -47,21 +47,11 @@ func resourcePublicFields(tool string) []string {
 		}
 	case "arkade_list_volumes":
 		return []string{"agent_id", "volumes.name", "volumes.driver", "volumes.created", "volumes.in_use"}
-	case "arkade_list_volume_files":
-		return []string{
-			"result.entries.name", "result.entries.kind", "result.entries.size", "result.entries.modified_at", "result.entries.mode",
-		}
-	case "arkade_read_volume_file", "arkade_create_volume_file", "arkade_replace_volume_file":
-		return []string{"result.sha256", "result.size"}
-	case "arkade_create_volume_directory", "arkade_rename_volume_file", "arkade_delete_volume_file":
-		return []string{}
 	case "arkade_list_images":
 		return []string{"agent_id", "images.id", "images.tags.[]", "images.size", "images.created", "images.containers", "images.dangling"}
 	case "arkade_delete_image", "arkade_delete_network", "arkade_delete_volume":
 		return []string{} // HTTP 204: known tool with no response fields.
-	case "arkade_list_image_tasks":
-		return imageTaskPublicFields("tasks.")
-	case "arkade_get_image_task", "arkade_cancel_image_task", "arkade_pull_image", "arkade_export_image", "arkade_migrate_image":
+	case "arkade_get_image_task", "arkade_pull_image":
 		return imageTaskPublicFields("task.")
 	default:
 		return nil

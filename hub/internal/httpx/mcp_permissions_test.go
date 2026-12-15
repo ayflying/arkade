@@ -118,7 +118,6 @@ func TestMCPPersonalKeyFollowsLiveGrants(t *testing.T) {
 		t.Fatalf("查看权限应能读取 env 键名且不泄露值：%t %s", failed, text)
 	}
 	checkDenied("arkade_patch_stack_env", map[string]any{"agentID": "mcp-allowed", "name": "perm-env", "version": 1, "deletes": []string{"MODE"}})
-	checkDenied("arkade_replace_stack_env", map[string]any{"agentID": "mcp-allowed", "name": "perm-env", "version": 1, "env_content": ""})
 	checkDenied("arkade_delete_container", map[string]any{"agentID": "mcp-allowed", "containerID": "example"})
 	execArgs := map[string]any{"agentID": "mcp-allowed", "containerID": "example", "command": []string{"echo", "exec audit fixture"}, "user": "1000", "workdir": "/tmp", "timeout_sec": 7}
 	checkDenied("arkade_exec_container", execArgs)
@@ -136,16 +135,23 @@ func TestMCPPersonalKeyFollowsLiveGrants(t *testing.T) {
 	if row.UserID != uid || row.Target != "example" || !strings.Contains(row.Detail, created.Key.ID) || !strings.Contains(row.Detail, "arkade_exec_container") || strings.Contains(row.Detail, "exec audit fixture") || strings.Contains(row.Detail, "demo-out") || strings.Contains(row.Detail, "demo-err") {
 		t.Fatal("执行审计应记录身份和操作目标，不应记录命令正文或输出")
 	}
-	migrate := map[string]any{"agentID": "mcp-allowed", "name": "demo", "target_agent_id": "mcp-hidden", "confirmation": "demo", "request_id": "mcp-personal-migrate"}
-	checkDenied("arkade_migrate_stack", migrate)
+	if err := e.db.CreateComposeStack(ctx, store.ComposeStack{
+		ID: "mcp-hidden-env", AgentID: "mcp-hidden", Name: "hidden-env", Version: 1,
+		Content: "services: {}", EnvContent: "MODE=dev\n",
+		ConfigHash: "0123456789abcdef",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	hiddenPatch := map[string]any{"agentID": "mcp-hidden", "name": "hidden-env", "version": 1, "updates": map[string]any{"MODE": "prod"}}
+	checkDenied("arkade_patch_stack_env", hiddenPatch)
 	grant("mcp-hidden", user.PermManage)
-	if failed, text := call("arkade_migrate_stack", migrate); failed || !strings.Contains(text, "task_id") {
+	if failed, text := call("arkade_patch_stack_env", hiddenPatch); failed || !strings.Contains(text, `"version":2`) {
 		t.Fatalf("同一密钥未继承实时授权：%t %s", failed, text)
 	}
 	if err := e.db.SetGroupMembers(ctx, group.ID, nil); err != nil {
 		t.Fatal(err)
 	}
-	checkDenied("arkade_migrate_stack", migrate)
+	checkDenied("arkade_patch_stack_env", map[string]any{"agentID": "mcp-hidden", "name": "hidden-env", "version": 2, "deletes": []string{"MODE"}})
 	checkDenied("arkade_list_containers", map[string]any{"agentID": "mcp-allowed"})
 	checkDenied("arkade_get_container_logs", logs)
 	checkDenied("arkade_exec_container", execArgs)

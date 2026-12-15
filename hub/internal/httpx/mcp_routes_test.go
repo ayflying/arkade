@@ -48,10 +48,13 @@ func TestMCPAdminKeyAndTools(t *testing.T) {
 	if r := mcpTestRequest(e.router, "GET", keys, "", "", cookies...); r.Code != 200 || bytes.Contains(r.Body.Bytes(), []byte(created.Token)) {
 		t.Fatalf("列表不应返回密钥明文：%d", r.Code)
 	}
-	for _, tc := range []struct{ payload, want string }{{init, "serverInfo"}, {list, "arkade_migrate_stack"}, {call, `"content"`}} {
+	for _, tc := range []struct{ payload, want string }{{init, "serverInfo"}, {list, "arkade_update_and_deploy_stack"}, {list, "arkade_pull_image"}, {call, `"content"`}} {
 		if r := mcpTestRequest(e.router, "POST", "/mcp", created.Token, tc.payload); r.Code != 200 || !strings.Contains(r.Body.String(), tc.want) || strings.Contains(r.Body.String(), `"isError":true`) {
 			t.Fatalf("MCP 调用失败：%d %s", r.Code, r.Body)
 		}
+	}
+	if r := mcpTestRequest(e.router, "POST", "/mcp", created.Token, list); strings.Contains(r.Body.String(), "arkade_list_volume_files") || strings.Contains(r.Body.String(), "arkade_migrate_stack") {
+		t.Fatalf("已移除的工具不应出现在 tools/list：%s", r.Body)
 	}
 	const refusedWrite = `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"arkade_delete_container","arguments":{"agentID":"missing-agent","containerID":"example","force":true}}}`
 	if r := mcpTestRequest(e.router, "POST", "/mcp", created.Token, refusedWrite); r.Code != 200 || !strings.Contains(r.Body.String(), `"isError":true`) {
@@ -99,21 +102,9 @@ func TestMCPAdminKeyAndTools(t *testing.T) {
 	if err != nil || rec.Version != 9 || strings.Contains(rec.EnvContent, "TZ=") || !strings.Contains(rec.EnvContent, "PASSWORD="+marker) {
 		t.Fatalf("删除单个环境变量后存储不符合预期：v=%d env=%q err=%v", rec.Version, rec.EnvContent, err)
 	}
-	const replaceEnv = `{"jsonrpc":"2.0","id":72,"method":"tools/call","params":{"name":"arkade_replace_stack_env","arguments":{"agentID":"mcp-source","name":"private-demo","version":9,"env_content":"NEW_A=replace-secret-1\nNEW_B=replace-secret-2\n"}}}`
-	if r := mcpTestRequest(e.router, "POST", "/mcp", created.Token, replaceEnv); r.Code != 200 || strings.Contains(r.Body.String(), `"isError":true`) || !strings.Contains(r.Body.String(), `\"version\":10`) || !strings.Contains(r.Body.String(), `\"has_env\":true`) || !strings.Contains(r.Body.String(), `\"keys\":[\"NEW_A\",\"NEW_B\"]`) || strings.Contains(r.Body.String(), "replace-secret") || strings.Contains(r.Body.String(), marker) {
-		t.Fatalf("MCP 整份替换环境变量失败或泄露了变量值：HTTP %d %s", r.Code, r.Body)
-	}
-	rec, err = e.db.GetComposeStack(t.Context(), "mcp-source", "private-demo")
-	if err != nil || rec.Version != 10 || rec.Content != "services: {} # ${TAG}" || rec.EnvContent != "NEW_A=replace-secret-1\nNEW_B=replace-secret-2\n" {
-		t.Fatalf("整份替换环境变量后存储不符合预期：v=%d env=%q err=%v", rec.Version, rec.EnvContent, err)
-	}
-	const clearEnv = `{"jsonrpc":"2.0","id":73,"method":"tools/call","params":{"name":"arkade_replace_stack_env","arguments":{"agentID":"mcp-source","name":"private-demo","version":10,"env_content":""}}}`
-	if r := mcpTestRequest(e.router, "POST", "/mcp", created.Token, clearEnv); r.Code != 200 || strings.Contains(r.Body.String(), `"isError":true`) || !strings.Contains(r.Body.String(), `\"version\":11`) || !strings.Contains(r.Body.String(), `\"has_env\":false`) || !strings.Contains(r.Body.String(), `\"keys\":[]`) {
-		t.Fatalf("MCP 清空环境变量失败：HTTP %d %s", r.Code, r.Body)
-	}
-	const migrate = `{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"arkade_migrate_stack","arguments":{"agentID":"mcp-source","name":"demo","target_agent_id":"mcp-target","confirmation":"demo","request_id":"mcp-migrate-test"}}}`
-	if r := mcpTestRequest(e.router, "POST", "/mcp", created.Token, migrate); r.Code != 200 || strings.Contains(r.Body.String(), `"isError":true`) || !strings.Contains(r.Body.String(), `task_id`) {
-		t.Fatalf("有效密钥应能直接提交迁移任务：%d %s", r.Code, r.Body)
+	const getStack = `{"jsonrpc":"2.0","id":72,"method":"tools/call","params":{"name":"arkade_get_stack","arguments":{"agentID":"mcp-source","name":"private-demo"}}}`
+	if r := mcpTestRequest(e.router, "POST", "/mcp", created.Token, getStack); r.Code != 200 || strings.Contains(r.Body.String(), `"isError":true`) || !strings.Contains(r.Body.String(), `\"version\":9`) || strings.Contains(r.Body.String(), marker) {
+		t.Fatalf("有效密钥应能读取编排详情且不泄露环境变量：%d %s", r.Code, r.Body)
 	}
 	if r := mcpTestRequest(e.router, "GET", "/api/agents", created.Token, ""); r.Code != 401 {
 		t.Fatalf("密钥不应授权普通 API：%d", r.Code)

@@ -15,7 +15,6 @@ func Catalog() []Tool {
 		catalogTool("list_agents", "列出已登记的服务器名称、显示名及在线状态；使用返回的 ID 定位后续操作。", http.MethodGet, catalogAgents, true, false, nil, nil),
 	}
 	tools = append(tools, catalogStacks()...)
-	tools = append(tools, catalogExternalStacks()...)
 	tools = append(tools, catalogResources()...)
 	tools = append(tools, catalogImages()...)
 	return tools
@@ -118,5 +117,3 @@ func catalogEnvContent(description string) catalogField {
 func catalogConfigHash(key, description string, required bool) catalogField {
 	return catalogPattern(key, description, "^[a-f0-9]{16}$", required, 16, 16)
 }
-
-func catalogConfirm() map[string]any { return map[string]any{"confirmation": true} }

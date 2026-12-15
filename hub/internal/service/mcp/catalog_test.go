@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	agents "arkade/hub/api/agents/v1"
-	external "arkade/hub/api/external/v1"
 	images "arkade/hub/api/imagetasks/v1"
 	resources "arkade/hub/api/resources/v1"
 	stacks "arkade/hub/api/stacks/v1"
@@ -22,13 +21,12 @@ import (
 func TestCatalogContracts(t *testing.T) {
 	apiRoutes := []any{
 		agents.ListReq{},
-		stacks.ListReq{}, stacks.DetailReq{}, stacks.ConfigReq{}, stacks.GetEnvReq{}, stacks.PatchEnvReq{}, stacks.ReplaceEnvReq{}, stacks.PSReq{},
-		stacks.CreateReq{}, stacks.UpdateReq{}, stacks.DeleteReq{}, stacks.StartOperationReq{}, stacks.GetOperationReq{}, stacks.MigrateReq{},
-		external.DetailReq{}, external.ConfigReq{}, external.DraftReq{}, external.RetryAdoptReq{}, external.ImportPreviewReq{}, external.ImportReq{}, external.ApplyPreviewReq{}, external.ApplyReq{}, external.CopyReq{},
+		stacks.ListReq{}, stacks.DetailReq{}, stacks.ConfigReq{}, stacks.GetEnvReq{}, stacks.PatchEnvReq{},
+		stacks.CreateReq{}, stacks.DeleteReq{}, stacks.StartOperationReq{}, stacks.GetOperationReq{},
 		resources.ListContainersReq{}, resources.ContainerDetailReq{}, resources.ContainerLogsReq{}, resources.ContainerMetricsReq{}, resources.ContainerExecReq{},
 		resources.ContainerStartReq{}, resources.ContainerStopReq{}, resources.ContainerRestartReq{}, resources.ContainerRemoveReq{},
-		resources.ListNetworksReq{}, resources.RemoveNetworkReq{}, resources.ListVolumesReq{}, resources.RemoveVolumeReq{}, resources.VolumeFilesReq{},
-		resources.ListImagesReq{}, resources.RemoveImageReq{}, images.PullReq{}, images.ExportReq{}, images.MigrateReq{}, images.ListReq{}, images.GetReq{}, images.CancelReq{},
+		resources.ListNetworksReq{}, resources.RemoveNetworkReq{}, resources.ListVolumesReq{}, resources.RemoveVolumeReq{},
+		resources.ListImagesReq{}, resources.RemoveImageReq{}, images.PullReq{}, images.GetReq{},
 	}
 	routes := make(map[string]reflect.Type, len(apiRoutes))
 	for _, api := range apiRoutes {
@@ -99,6 +97,20 @@ func TestCatalogContracts(t *testing.T) {
 	for route := range routes {
 		if !seenRoutes[route] {
 			t.Errorf("missing tool for %s", route)
+		}
+	}
+	if got := len(Catalog()); got != 28 {
+		t.Errorf("expected exactly 28 curated MCP tools, got %d", got)
+	}
+	for _, removed := range []string{
+		"arkade_list_volume_files", "arkade_read_volume_file", "arkade_create_volume_file",
+		"arkade_replace_volume_file", "arkade_create_volume_directory", "arkade_rename_volume_file", "arkade_delete_volume_file",
+		"arkade_get_external_stack", "arkade_preview_stack_import", "arkade_import_stack",
+		"arkade_replace_stack_env", "arkade_list_stack_containers", "arkade_update_stack", "arkade_deploy_stack", "arkade_migrate_stack",
+		"arkade_export_image", "arkade_migrate_image", "arkade_list_image_tasks", "arkade_cancel_image_task",
+	} {
+		if seenNames[removed] {
+			t.Errorf("removed tool must not be exposed in MCP catalog: %s", removed)
 		}
 	}
 }

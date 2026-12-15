@@ -103,9 +103,9 @@ func safeToolResponse(out *response, policy publicFieldTree, tool string) *proto
 	switch tool {
 	case "arkade_get_container_logs":
 		limitContainerLogs(result)
-	case "arkade_create_stack", "arkade_update_stack", "arkade_delete_stack", "arkade_import_stack", "arkade_adopt_external_stack":
+	case "arkade_create_stack", "arkade_delete_stack":
 		enrichStackSaveResult(result, body)
-	case "arkade_deploy_stack", "arkade_update_and_deploy_stack", "arkade_start_stack_operation", "arkade_get_stack_operation":
+	case "arkade_update_and_deploy_stack", "arkade_start_stack_operation", "arkade_get_stack_operation":
 		enrichStackOperationResult(result)
 	}
 	safe, err := json.Marshal(result)

@@ -15,7 +15,7 @@ func TestMCPSafeErrorPassthroughAndFallback(t *testing.T) {
 	safeOut.header.Set(mcpSafeErrorHeader, "1")
 	safeOut.body.WriteString(`{"error":{"code":"conflict","message":"版本冲突：提交的 version=2 已过期，当前最新版本为 4（服务器上的编排文件发生过变更并已自动同步到 Hub）","details":{"expected_version":2,"current_version":4,"latest_source":"auto_sync"}}}`)
 
-	res := safeToolResponse(safeOut, publicFieldPolicy(publicFields("arkade_update_stack")), "arkade_update_stack")
+	res := safeToolResponse(safeOut, publicFieldPolicy(publicFields("arkade_update_and_deploy_stack")), "arkade_update_and_deploy_stack")
 	if !res.IsError {
 		t.Fatal("expected IsError=true")
 	}
@@ -28,7 +28,7 @@ func TestMCPSafeErrorPassthroughAndFallback(t *testing.T) {
 	unsafeOut := &response{header: make(http.Header), status: http.StatusBadRequest}
 	unsafeOut.body.WriteString(`{"error":{"code":"bad_request","message":"PRIVATE_SECRET_VALUE"}}`)
 
-	res2 := safeToolResponse(unsafeOut, publicFieldPolicy(publicFields("arkade_update_stack")), "arkade_update_stack")
+	res2 := safeToolResponse(unsafeOut, publicFieldPolicy(publicFields("arkade_update_and_deploy_stack")), "arkade_update_and_deploy_stack")
 	text2 := res2.Content[0].(*protocol.TextContent).Text
 	if strings.Contains(text2, "PRIVATE_SECRET_VALUE") {
 		t.Fatalf("unsafe error leaked: %q", text2)
@@ -52,23 +52,6 @@ func TestMCPCreateStackSyncFailedIncludesSanitizedError(t *testing.T) {
 	}
 	if !strings.Contains(text, `"error":`) || !strings.Contains(text, `"available_profiles":["train"]`) {
 		t.Fatalf("expected error and available_profiles in response: %q", text)
-	}
-}
-
-func TestMCPPreviewStackImportExposesBlockersAndWarnings(t *testing.T) {
-	out := &response{header: make(http.Header), status: http.StatusOK}
-	out.body.WriteString(`{"name":"demo","can_import":false,"config_hash":"abc","blockers":["Hub已存在该项目"],"warnings":["不会改动运行中容器"],"internal":"PRIVATE"}`)
-
-	res := safeToolResponse(out, publicFieldPolicy(publicFields("arkade_preview_stack_import")), "arkade_preview_stack_import")
-	if res.IsError {
-		t.Fatal("expected IsError=false")
-	}
-	text := res.Content[0].(*protocol.TextContent).Text
-	if strings.Contains(text, "PRIVATE") {
-		t.Fatalf("unexpected field leaked: %q", text)
-	}
-	if !strings.Contains(text, `"blockers":["Hub已存在该项目"]`) || !strings.Contains(text, `"warnings":["不会改动运行中容器"]`) {
-		t.Fatalf("expected blockers and warnings in preview response: %q", text)
 	}
 }
 

@@ -1,8 +1,8 @@
 package mcp
 
-// stackPublicFields allowlists success fields from the agent, stack and external
-// Compose DTOs. A nil slice means there is no policy for this tool; a non-nil
-// empty slice declares a policy exposing no upstream fields.
+// stackPublicFields allowlists success fields from the agent and stack DTOs.
+// A nil slice means there is no policy for this tool; a non-nil empty slice
+// declares a policy exposing no upstream fields.
 func stackPublicFields(tool string) []string {
 	switch tool {
 	case "arkade_list_agents":
@@ -19,42 +19,19 @@ func stackPublicFields(tool string) []string {
 		return stackViewFields(stackContainerFields(nil), "stack")
 	case "arkade_get_stack_config":
 		return []string{"version", "content"}
-	case "arkade_get_stack_env_keys", "arkade_replace_stack_env":
+	case "arkade_get_stack_env_keys":
 		// 仅返回版本号、是否存在 env 及变量名列表，绝不放行任何变量值或原文。
 		return []string{"version", "has_env", "keys.[]"}
 	case "arkade_patch_stack_env":
 		return []string{"version", "changed_keys.[]", "deleted_keys.[]"}
-	case "arkade_list_stack_containers":
-		return stackContainerFields([]string{"agent_id"})
-	case "arkade_create_stack", "arkade_update_stack":
+	case "arkade_create_stack":
 		return stackViewFields([]string{"sync_ok", "error", "result.status"}, "stack")
 	case "arkade_delete_stack":
 		return []string{"name", "sync_ok", "error", "result.status", "config_hash"}
-	case "arkade_deploy_stack", "arkade_update_and_deploy_stack", "arkade_start_stack_operation":
+	case "arkade_update_and_deploy_stack", "arkade_start_stack_operation":
 		return stackOperationFields()
 	case "arkade_get_stack_operation":
-		// The polling endpoint can return either a Compose task or a migration.
-		fields := append(stackOperationFields(), "task.agent_id")
-		return append(fields, migrationProgressFields()...)
-	case "arkade_migrate_stack":
-		return append([]string{"task.task_id", "task.agent_id", "task.name", "task.action", "task.status", "task.started_at", "task.finished_at"}, migrationProgressFields()...)
-	case "arkade_get_external_stack":
-		return externalStackViewFields(stackContainerFields(nil), "project")
-	case "arkade_get_external_stack_config":
-		return []string{"readable", "config_hash", "draft.source_hash", "draft.version", "draft.updated_at"}
-	case "arkade_save_external_stack_draft":
-		return []string{"draft.source_hash", "draft.version", "draft.updated_at"}
-	case "arkade_retry_external_stack_adopt":
-		// RetryAdoptRes has only a human-readable message.
-		return []string{}
-	case "arkade_preview_stack_import":
-		return []string{"name", "can_import", "config_hash", "blockers.[]", "warnings.[]"}
-	case "arkade_preview_external_stack_adopt":
-		return []string{"can_import", "config_hash", "blockers.[]", "warnings.[]"}
-	case "arkade_import_stack", "arkade_adopt_external_stack":
-		return stackViewFields([]string{"sync_ok", "adopted", "error"}, "stack")
-	case "arkade_copy_external_stack_config":
-		return stackViewFields([]string{"data_included", "started", "source_preserved"}, "stack")
+		return append(stackOperationFields(), "task.agent_id")
 	default:
 		return nil
 	}
@@ -91,15 +68,5 @@ func stackOperationFields() []string {
 		"task.stack_version", "task.record_removed", "task.exit_code", "task.error", "task.sync_warning",
 		"task.next_cursor", "task.truncated", "task.updated_services.[]",
 		"task.output.seq", "task.output.stream", "task.output.text",
-	}
-}
-
-func migrationProgressFields() []string {
-	return []string{
-		"task.migrate.source_agent_id", "task.migrate.target_agent_id",
-		"task.migrate.include_volumes", "task.migrate.start_after", "task.migrate.stage",
-		"task.migrate.image_count", "task.migrate.volume_count", "task.migrate.skipped_volumes", "task.migrate.bind_dirs",
-		"task.migrate.residual.images_imported", "task.migrate.residual.volumes_restored",
-		"task.migrate.residual.compose_written", "task.migrate.residual.started", "task.migrate.residual.uncertain",
 	}
 }
