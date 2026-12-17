@@ -263,6 +263,11 @@ func TestHelperContainerSpecSecurity(t *testing.T) {
 	if len(caps) != 1 || caps[0] != "ALL" {
 		t.Fatalf("CapDrop 应为 ALL: %v", hc["CapDrop"])
 	}
+	// list 为只读操作：必须仅加回 DAC_READ_SEARCH，既能浏览 postgres 等 0700 非 root 卷，又不授予写能力。
+	capAdd, _ := hc["CapAdd"].([]any)
+	if len(capAdd) != 1 || capAdd[0] != "DAC_READ_SEARCH" {
+		t.Fatalf("list 的 CapAdd 应仅为 [DAC_READ_SEARCH]，实际 %v", hc["CapAdd"])
+	}
 	if hc["Memory"] != float64(192<<20) {
 		t.Fatalf("Memory 应为 192MiB: %v", hc["Memory"])
 	}
@@ -282,6 +287,85 @@ func TestHelperContainerSpecSecurity(t *testing.T) {
 	// 只读操作必须是只读挂载。
 	if m["ReadOnly"] != true {
 		t.Fatalf("list 应为只读挂载: %v", m["ReadOnly"])
+	}
+}
+
+// TestVolumeHelperCapAddByOperation 验证卷文件助手按操作类型最小化授予 DAC capability。
+//
+// 回归背景：PostgreSQL（postgres:16-alpine 70:70 0700）等常见容器的命名卷根与子目录
+// 为非 root 属主且无 other 权限，CapDrop=ALL 且 CapAdd 为空时 os.OpenRoot("/data") 会报 EACCES。
+func TestVolumeHelperCapAddByOperation(t *testing.T) {
+	cases := []struct {
+		op           string
+		wantReadOnly bool
+		wantCaps     []string
+	}{
+		{op: "list", wantReadOnly: true, wantCaps: []string{"DAC_READ_SEARCH"}},
+		{op: "read", wantReadOnly: true, wantCaps: []string{"DAC_READ_SEARCH"}},
+		{op: "write", wantReadOnly: false, wantCaps: []string{"DAC_READ_SEARCH", "DAC_OVERRIDE"}},
+		{op: "mkdir", wantReadOnly: false, wantCaps: []string{"DAC_READ_SEARCH", "DAC_OVERRIDE"}},
+		{op: "rename", wantReadOnly: false, wantCaps: []string{"DAC_READ_SEARCH", "DAC_OVERRIDE"}},
+		{op: "delete", wantReadOnly: false, wantCaps: []string{"DAC_READ_SEARCH", "DAC_OVERRIDE"}},
+		// 未知操作 fail closed：不加回任何 capability。
+		{op: "unknown", wantReadOnly: false, wantCaps: nil},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.op, func(t *testing.T) {
+			var cfg map[string]any
+			e := helperEngine(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				p := r.URL.Path
+				switch {
+				case p == "/volumes/pgdata":
+					_, _ = w.Write([]byte(`{"Name":"pgdata","Driver":"local","Mountpoint":"/var/lib/docker/volumes/pgdata/_data"}`))
+				case strings.HasSuffix(p, "/images/alpine:3.20/json"):
+					_, _ = w.Write([]byte(`{"Id":"sha256:img"}`))
+				case p == "/containers/create":
+					body, _ := io.ReadAll(r.Body)
+					_ = json.Unmarshal(body, &cfg)
+					_, _ = w.Write([]byte(`{"Id":"cid"}`))
+				case r.Method == http.MethodPut:
+					w.WriteHeader(http.StatusOK)
+				case strings.HasSuffix(p, "/start"):
+					w.WriteHeader(http.StatusNoContent)
+				case strings.HasSuffix(p, "/json"):
+					_, _ = w.Write([]byte(`{"State":{"Running":false,"ExitCode":0}}`))
+				case r.Method == http.MethodGet && strings.HasSuffix(p, "/archive"):
+					_, _ = w.Write(helperTar(t, "response.json", []byte(`{"path":""}`)))
+				case r.Method == http.MethodDelete:
+					w.WriteHeader(http.StatusNoContent)
+				default:
+					w.WriteHeader(http.StatusNotFound)
+				}
+			}))
+
+			if _, err := e.RunVolumeFileHelper(context.Background(), "pgdata",
+				map[string]any{"operation": tc.op}); err != nil {
+				t.Fatalf("不应失败: %v", err)
+			}
+
+			hc, _ := cfg["HostConfig"].(map[string]any)
+			capDrop, _ := hc["CapDrop"].([]any)
+			if len(capDrop) != 1 || capDrop[0] != "ALL" {
+				t.Fatalf("CapDrop 必须保持 ALL，实际 %v", hc["CapDrop"])
+			}
+			gotRaw, _ := hc["CapAdd"].([]any)
+			if len(gotRaw) != len(tc.wantCaps) {
+				t.Fatalf("operation=%s 期望 CapAdd=%v，实际 %v", tc.op, tc.wantCaps, hc["CapAdd"])
+			}
+			for i, want := range tc.wantCaps {
+				if gotRaw[i] != want {
+					t.Fatalf("operation=%s 期望 CapAdd=%v，实际 %v", tc.op, tc.wantCaps, hc["CapAdd"])
+				}
+			}
+
+			mounts, _ := hc["Mounts"].([]any)
+			m := mounts[0].(map[string]any)
+			gotRO, _ := m["ReadOnly"].(bool)
+			if gotRO != tc.wantReadOnly {
+				t.Fatalf("operation=%s 期望 ReadOnly=%v，实际 %v", tc.op, tc.wantReadOnly, gotRO)
+			}
+		})
 	}
 }
 

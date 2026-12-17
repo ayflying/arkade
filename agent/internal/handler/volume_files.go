@@ -186,6 +186,7 @@ func validVolumeRelPath(p string) bool {
 //	bad_path / too_large / symlink
 //	/ hardlink / not_regular        → bad_request（400，请求就不该发）
 //	not_found                       → not_found（404）
+//	permission_denied               → forbidden（403，权限不足，重试不会成功）
 //	其余                            → runtime_failed（503，依赖侧问题）
 func wireToError(code, msg string) error {
 	switch code {
@@ -195,6 +196,8 @@ func wireToError(code, msg string) error {
 		return envelope.NewError(envelope.CodeBadRequest, msg)
 	case "not_found":
 		return envelope.NewError(envelope.CodeNotFound, msg)
+	case "permission_denied":
+		return envelope.NewError(envelope.CodeForbidden, msg)
 	}
 	return envelope.NewError(envelope.CodeRuntimeFailed, msg)
 }

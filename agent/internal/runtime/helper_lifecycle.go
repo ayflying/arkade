@@ -101,9 +101,9 @@ type helperSpec struct {
 	//
 	// ============================ 谁设置它 ============================
 	//
-	// 只有编排配置读取（compose.source 的 auto 与 raw 两条路径）会设为 true。
-	// 卷文件管理等其余 helper 恒为 false——它们没有"读 0600 宿主配置"的需求，
-	// 也就没有理由放宽。
+	// 只有编排配置读取（compose.source 的 auto 与 raw 两条路径）会经由本字段设为 true。
+	// runHelper 默认不放宽 capability；卷文件助手走独立的 RunVolumeFileHelper 并按读写操作
+	// 单独计算最小 DAC 能力集合（见 volume_helper.go）。
 	readSearch bool
 }
 

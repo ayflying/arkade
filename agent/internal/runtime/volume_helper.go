@@ -11,7 +11,7 @@ package runtime
 //
 // 安全取舍（与 Lead 确认过）：
 //   - helper **不**挂任何宿主机目录，只挂指定的那个具名卷；
-//   - NetworkMode=none、CapDrop=ALL、no-new-privileges、tmpfs /tmp；
+//   - NetworkMode=none、CapDrop=ALL + 按操作最小化加回 DAC 能力、no-new-privileges、tmpfs /tmp；
 //   - ReadOnlyRootfs **必须设为 false**：创建后才用 PUT archive 写根目录，
 //     只读根会让注入失败；而容器内是隔离的，写它的根不触及宿主机。
 //     卷本身仍是唯一持久数据面。
@@ -88,8 +88,10 @@ type helperHostConfig struct {
 	AutoRemove     bool     `json:"AutoRemove"`
 	NetworkMode    string   `json:"NetworkMode"`
 	CapDrop        []string `json:"CapDrop"`
-	// CapAdd 在 CapDrop ALL 之后加回指定能力。
-	// 目前只有 raw 编排读取会给 DAC_READ_SEARCH，其余 helper 保持空。
+	// CapAdd 在 CapDrop ALL 之后按需加回最小能力集合：
+	// - 编排配置读取：只加 DAC_READ_SEARCH；
+	// - 卷文件管理：只读操作（list/read）只加 DAC_READ_SEARCH，写操作加 DAC_READ_SEARCH + DAC_OVERRIDE；
+	// - 其它 helper 保持空。
 	CapAdd      []string          `json:"CapAdd,omitempty"`
 	SecurityOpt []string          `json:"SecurityOpt"`
 	Tmpfs       map[string]string `json:"Tmpfs"`
@@ -121,6 +123,39 @@ type helperBindOptions struct {
 func isReadOnlyOperation(op any) bool {
 	s, _ := op.(string)
 	return s == "list" || s == "read"
+}
+
+// volumeHelperCapAdd 按卷操作类型返回在 CapDrop=ALL 之后需要加回的最小 Linux capability 集合。
+//
+// ============================ 为什么不能保持 CapAdd 为空 ============================
+//
+// PostgreSQL（如 postgres:16-alpine 的 70:70 0700 /var/lib/postgresql/data）、
+// MySQL/MariaDB、Redis 等常见镜像会在具名卷里创建「非 root 属主 + 0700/0600 权限」的
+// 目录与文件。helper 容器以 User: "0:0" + CapDrop: ["ALL"] 运行时，连 DAC_READ_SEARCH
+// 和 DAC_OVERRIDE 都被移除了，Linux 内核会直接以 EACCES 拒绝 os.OpenRoot("/data")，
+// 导致界面完全无法浏览这些卷。
+//
+// ============================ 最小权限拆分（fail closed） ============================
+//
+//   - 只读操作（list / read）：仅加 DAC_READ_SEARCH，同时配合只读 bind mount（ReadOnly: true），
+//     只允许遍历 0700 目录与读取 0600 文件，不授予任何写入能力；
+//   - 写操作（write / mkdir / rename / delete）：加 DAC_READ_SEARCH + DAC_OVERRIDE，
+//     允许在非 root 0700 目录内创建、修改、重命名、删除文件（且修改已有文件走原 fd 覆写，
+//     保留原属主与权限位）；
+//   - 未知操作：不授予任何额外能力（返回 nil）。
+//
+// 安全边界仍由单一卷 bind mount + os.Root("/data") + NetworkMode=none + 非特权 +
+// no-new-privileges + CreateMountpoint=false 共同保证。
+func volumeHelperCapAdd(op any) []string {
+	s, _ := op.(string)
+	switch s {
+	case "list", "read":
+		return []string{"DAC_READ_SEARCH"}
+	case "write", "mkdir", "rename", "delete":
+		return []string{"DAC_READ_SEARCH", "DAC_OVERRIDE"}
+	default:
+		return nil
+	}
 }
 
 // 并发闸门、总超时、ErrHelperBusy 等公共定义见 helper_lifecycle.go：
@@ -188,7 +223,7 @@ func (e *engine) RunVolumeFileHelper(ctx context.Context, volume string, request
 	//     加 Go runtime 自身开销，96MiB 偏紧会被 OOM kill；
 	//   - PidsLimit 64：够 Go runtime 起必要的线程，又挡住 fork 炸弹；
 	//   - NanoCpus 1 CPU：编码/哈希是 CPU 密集，但单个卷操作不该抢占业务；
-	//   - NetworkMode none、不 Privileged、CapDrop ALL、no-new-privileges；
+	//   - NetworkMode none、不 Privileged、CapDrop ALL + 按操作最小化 CapAdd、no-new-privileges；
 	//   - 只挂**明确的 volume 类型**，无任何 host path。
 	pids := int64(64)
 	cfg := helperContainerConfig{
@@ -219,6 +254,7 @@ func (e *engine) RunVolumeFileHelper(ctx context.Context, volume string, request
 			AutoRemove:     false, // 由我们自己删，便于失败时读日志
 			NetworkMode:    "none",
 			CapDrop:        []string{"ALL"},
+			CapAdd:         volumeHelperCapAdd(request["operation"]),
 			SecurityOpt:    []string{"no-new-privileges"},
 			Tmpfs:          map[string]string{"/tmp": "rw,noexec,nosuid,size=16m"},
 			Memory:         192 << 20,

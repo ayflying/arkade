@@ -361,3 +361,14 @@ func TestUnsupportedOperation(t *testing.T) {
 		t.Fatalf("未知操作必须被拒")
 	}
 }
+
+// TestErrPermissionMapping 验证权限错误能映射到稳定的 permission_denied 类别与明确中文提示。
+func TestErrPermissionMapping(t *testing.T) {
+	err := &os.PathError{Op: "open", Path: "/data/pg_hba.conf", Err: os.ErrPermission}
+	if got := errCode(err); got != "permission_denied" {
+		t.Fatalf("期望 permission_denied，实际 %q", got)
+	}
+	if got := errText(err); got != "没有权限访问该目录或文件" {
+		t.Fatalf("权限文案不符，实际 %q", got)
+	}
+}

@@ -96,6 +96,9 @@ func execute(req WireRequest) WireResponse {
 	// 后续所有路径操作都被限制在该目录之内。
 	root, err := os.OpenRoot(DataRoot)
 	if err != nil {
+		if errors.Is(err, os.ErrPermission) {
+			return WireResponse{Error: "没有权限访问该存储卷目录", Code: "permission_denied"}
+		}
 		return WireResponse{Error: "无法打开卷目录", Code: "root_unavailable"}
 	}
 	defer func() { _ = root.Close() }()
@@ -154,6 +157,8 @@ func errText(err error) string {
 		return "目标不是普通文件"
 	case errors.Is(err, os.ErrNotExist):
 		return "路径不存在"
+	case errors.Is(err, os.ErrPermission):
+		return "没有权限访问该目录或文件"
 	}
 	return "操作失败"
 }
@@ -181,6 +186,8 @@ func errCode(err error) string {
 		return "not_regular"
 	case errors.Is(err, os.ErrNotExist):
 		return "not_found"
+	case errors.Is(err, os.ErrPermission):
+		return "permission_denied"
 	}
 	return "internal"
 }

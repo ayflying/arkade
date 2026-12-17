@@ -73,6 +73,7 @@ func TestVolumeFilesHelperErrorsMapToCodes(t *testing.T) {
 		{"exists", envelope.CodeConflict},
 		{"not_empty", envelope.CodeConflict},
 		{"not_found", envelope.CodeNotFound},
+		{"permission_denied", envelope.CodeForbidden},
 		{"bad_path", envelope.CodeBadRequest},
 		{"too_large", envelope.CodeBadRequest},
 		{"symlink", envelope.CodeBadRequest},
