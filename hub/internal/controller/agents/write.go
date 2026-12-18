@@ -148,17 +148,18 @@ func (c *Controller) tryUninstallAgent(ctx context.Context, agentID string) (boo
 }
 
 func buildDeleteMessage(wasOnline, uninstalled bool, uninstallMsg string) string {
+	const preservedSuffix = "；机器上的业务容器未受影响，原有的编排配置仍保留在服务端，重新接入该服务器后可继续使用"
 	switch {
 	case wasOnline && uninstalled:
-		return "服务器记录已删除，并已自动卸载该服务器上的 Arkade Agent（业务容器与数据未受影响）；原有的编排配置仍保留在服务端"
+		return "服务器记录已删除，并已自动卸载该服务器上的 Arkade Agent" + preservedSuffix
 	case wasOnline:
 		detail := strings.TrimSpace(uninstallMsg)
 		if detail == "" {
 			detail = "Agent 暂不支持自动卸载"
 		}
-		return "服务器记录已删除，但未能自动卸载 Agent（" + detail + "），请按需手动清理；机器上的业务容器未受影响"
+		return "服务器记录已删除，但未能自动卸载 Agent（" + detail + "），请按需手动清理" + preservedSuffix
 	default:
-		return "服务器记录已删除（当前离线，未自动卸载 Agent）；机器上的业务容器未受影响，若旧 Agent 后续再次启动连接将因凭据失效直接报异常并停止重试"
+		return "服务器记录已删除（当前离线，未自动卸载 Agent；旧 Agent 再次启动连接将因凭据失效直接报异常并停止重试）" + preservedSuffix
 	}
 }
 func (c *Controller) Disable(ctx context.Context, req *api.DisableReq) (*api.DisableRes, error) {

@@ -69,14 +69,25 @@ func TestTryUninstallAgentSuccessAndFailure(t *testing.T) {
 }
 
 func TestBuildDeleteMessageScenarios(t *testing.T) {
-	if m := buildDeleteMessage(true, true, "ok"); !strings.Contains(m, "已自动卸载") {
-		t.Fatalf("在线卸载成功文案不符: %q", m)
+	cases := []struct {
+		name     string
+		msg      string
+		contains string
+	}{
+		{"在线卸载成功", buildDeleteMessage(true, true, "ok"), "已自动卸载"},
+		{"在线卸载失败", buildDeleteMessage(true, false, "旧版不支持"), "旧版不支持"},
+		{"离线删除", buildDeleteMessage(false, false, ""), "停止重试"},
 	}
-	if m := buildDeleteMessage(true, false, "旧版不支持"); !strings.Contains(m, "旧版不支持") {
-		t.Fatalf("在线卸载失败文案不符: %q", m)
-	}
-	if m := buildDeleteMessage(false, false, ""); !strings.Contains(m, "停止重试") {
-		t.Fatalf("离线删除文案不符: %q", m)
+	for _, tc := range cases {
+		if !strings.Contains(tc.msg, tc.contains) {
+			t.Fatalf("%s 文案缺少 %q: %q", tc.name, tc.contains, tc.msg)
+		}
+		if strings.Contains(tc.msg, "孤儿") ||
+			!strings.Contains(tc.msg, "保留") ||
+			!strings.Contains(tc.msg, "重新接入") ||
+			!strings.Contains(tc.msg, "容器") {
+			t.Fatalf("%s 文案未满足删除提示契约: %q", tc.name, tc.msg)
+		}
 	}
 	raw, _ := json.Marshal(envelope.SelfUninstallResult{Accepted: true, Target: "Deployment/arkade-agent"})
 	if !strings.Contains(string(raw), `"accepted":true`) {
