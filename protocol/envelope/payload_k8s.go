@@ -38,9 +38,41 @@ type K8sNodeInfo struct {
 	CPUUsageMilli    int64    `json:"cpu_usage_milli,omitempty"`
 	CPUCapacityMilli int64    `json:"cpu_capacity_milli,omitempty"`
 	MemoryUsageBytes int64    `json:"memory_usage_bytes,omitempty"`
-	MemoryCapBytes   int64    `json:"memory_cap_bytes,omitempty"`
-	MetricsAvailable bool     `json:"metrics_available"`
-	CreatedAt        int64    `json:"created_at"`
+	MemoryCapBytes   int64             `json:"memory_cap_bytes,omitempty"`
+	MetricsAvailable bool              `json:"metrics_available"`
+	Labels           map[string]string `json:"labels,omitempty"`
+	CreatedAt        int64             `json:"created_at"`
+}
+
+// K8sNodeRef 唯一定位一个集群节点。
+type K8sNodeRef struct {
+	Name string `json:"name"`
+}
+
+// K8sNodeCordonPayload 是 k8s.node.cordon 的请求（暂停/恢复调度）。
+type K8sNodeCordonPayload struct {
+	Name          string `json:"name"`
+	Unschedulable bool   `json:"unschedulable"`
+}
+
+// K8sNodeDrainPayload 是 k8s.node.drain 的请求（排空维护：先暂停调度再优雅驱逐托管 Pod）。
+type K8sNodeDrainPayload struct {
+	Name           string `json:"name"`
+	GracePeriodSec int    `json:"grace_period_sec,omitempty"`
+}
+
+// K8sNodeDrainResult 是 k8s.node.drain 的响应。
+type K8sNodeDrainResult struct {
+	OK      bool   `json:"ok"`
+	Evicted int    `json:"evicted"`
+	Skipped int    `json:"skipped"`
+	Message string `json:"message,omitempty"`
+}
+
+// K8sNodeLabelsPayload 是 k8s.node.labels 的请求（null 值表示删除对应标签）。
+type K8sNodeLabelsPayload struct {
+	Name   string             `json:"name"`
+	Labels map[string]*string `json:"labels"`
 }
 
 // K8sNodeListResult 是 k8s.node.list 的响应。
@@ -378,4 +410,48 @@ type K8sStackResourcesResult struct {
 // K8sStackDeleteResult 是 k8s.stack.delete 的响应。
 type K8sStackDeleteResult struct {
 	Deleted []K8sAppliedResource `json:"deleted"`
+}
+
+// K8sResourceRef 唯一定位集群内一个待接管或已关联的资源对象。
+type K8sResourceRef struct {
+	APIVersion string `json:"api_version"`
+	Kind       string `json:"kind"`
+	Namespace  string `json:"namespace,omitempty"`
+	Name       string `json:"name"`
+}
+
+// K8sAdoptCandidate 描述集群中尚未归属任何 Arkade 编排、可被接管的资源。
+type K8sAdoptCandidate struct {
+	APIVersion   string   `json:"api_version"`
+	Kind         string   `json:"kind"`
+	Namespace    string   `json:"namespace"`
+	Name         string   `json:"name"`
+	AppLabel     string   `json:"app_label,omitempty"`
+	ReadySummary string   `json:"ready_summary,omitempty"`
+	Images       []string `json:"images,omitempty"`
+	CreatedAt    int64    `json:"created_at"`
+}
+
+// K8sAdoptCandidatesResult 是 k8s.stack.adopt_candidates 的响应。
+type K8sAdoptCandidatesResult struct {
+	Items []K8sAdoptCandidate `json:"items"`
+}
+
+// K8sAdoptExportPayload 是 k8s.stack.adopt_preview 的请求。
+type K8sAdoptExportPayload struct {
+	Namespace string           `json:"namespace,omitempty"`
+	Resources []K8sResourceRef `json:"resources"`
+}
+
+// K8sAdoptPreviewResult 是 k8s.stack.adopt_preview 的响应（清洗掉运行时只读字段后的干净 YAML）。
+type K8sAdoptPreviewResult struct {
+	YAML  string `json:"yaml"`
+	Count int    `json:"count"`
+}
+
+// K8sAdoptLabelPayload 是 k8s.stack.adopt_label 的请求（仅无感打标，不重建 Pod）。
+type K8sAdoptLabelPayload struct {
+	StackName string           `json:"stack_name"`
+	Namespace string           `json:"namespace,omitempty"`
+	Resources []K8sResourceRef `json:"resources"`
 }

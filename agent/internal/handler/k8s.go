@@ -28,6 +28,50 @@ func registerK8sHandlers(reg *Registry, rt runtime.Runtime) {
 		res, err := c.ListNodes(ctx)
 		return res, translateK8sError(err)
 	})
+	reg.Register(envelope.MethodK8sNodeCordon, func(ctx context.Context, payload []byte) (any, error) {
+		var req envelope.K8sNodeCordonPayload
+		if err := decodeJSONRequired(payload, &req); err != nil {
+			return nil, err
+		}
+		if strings.TrimSpace(req.Name) == "" {
+			return nil, badRequestf("name 不能为空")
+		}
+		res, err := c.CordonNode(ctx, req)
+		return res, translateK8sError(err)
+	})
+	reg.Register(envelope.MethodK8sNodeDrain, func(ctx context.Context, payload []byte) (any, error) {
+		var req envelope.K8sNodeDrainPayload
+		if err := decodeJSONRequired(payload, &req); err != nil {
+			return nil, err
+		}
+		if strings.TrimSpace(req.Name) == "" {
+			return nil, badRequestf("name 不能为空")
+		}
+		res, err := c.DrainNode(ctx, req)
+		return res, translateK8sError(err)
+	})
+	reg.Register(envelope.MethodK8sNodeDelete, func(ctx context.Context, payload []byte) (any, error) {
+		var req envelope.K8sNodeRef
+		if err := decodeJSONRequired(payload, &req); err != nil {
+			return nil, err
+		}
+		if strings.TrimSpace(req.Name) == "" {
+			return nil, badRequestf("name 不能为空")
+		}
+		res, err := c.DeleteNode(ctx, req)
+		return res, translateK8sError(err)
+	})
+	reg.Register(envelope.MethodK8sNodeLabels, func(ctx context.Context, payload []byte) (any, error) {
+		var req envelope.K8sNodeLabelsPayload
+		if err := decodeJSONRequired(payload, &req); err != nil {
+			return nil, err
+		}
+		if strings.TrimSpace(req.Name) == "" || len(req.Labels) == 0 {
+			return nil, badRequestf("name 与 labels 不能为空")
+		}
+		res, err := c.UpdateNodeLabels(ctx, req)
+		return res, translateK8sError(err)
+	})
 	reg.Register(envelope.MethodK8sWorkloadList, func(ctx context.Context, payload []byte) (any, error) {
 		ns, err := decodeK8sNamespace(payload)
 		if err != nil {
@@ -233,6 +277,36 @@ func registerK8sHandlers(reg *Registry, rt runtime.Runtime) {
 			return nil, badRequestf("stack_name 与 content 不能同时为空")
 		}
 		res, err := c.DeleteStackResources(ctx, req)
+		return res, translateK8sError(err)
+	})
+	reg.Register(envelope.MethodK8sAdoptCandidates, func(ctx context.Context, payload []byte) (any, error) {
+		ns, err := decodeK8sNamespace(payload)
+		if err != nil {
+			return nil, err
+		}
+		res, kerr := c.ListAdoptCandidates(ctx, ns)
+		return res, translateK8sError(kerr)
+	})
+	reg.Register(envelope.MethodK8sAdoptPreview, func(ctx context.Context, payload []byte) (any, error) {
+		var req envelope.K8sAdoptExportPayload
+		if err := decodeJSONRequired(payload, &req); err != nil {
+			return nil, err
+		}
+		if len(req.Resources) == 0 {
+			return nil, badRequestf("resources 不能为空")
+		}
+		res, err := c.PreviewAdoptYAML(ctx, req)
+		return res, translateK8sError(err)
+	})
+	reg.Register(envelope.MethodK8sAdoptLabel, func(ctx context.Context, payload []byte) (any, error) {
+		var req envelope.K8sAdoptLabelPayload
+		if err := decodeJSONRequired(payload, &req); err != nil {
+			return nil, err
+		}
+		if strings.TrimSpace(req.StackName) == "" || len(req.Resources) == 0 {
+			return nil, badRequestf("stack_name 与 resources 不能为空")
+		}
+		res, err := c.LabelAdoptedResources(ctx, req)
 		return res, translateK8sError(err)
 	})
 	// Kubernetes / K3s 自更新：通过识别当前 Pod 所属 Deployment/StatefulSet/DaemonSet 并写入重启注解触发滚动更新。

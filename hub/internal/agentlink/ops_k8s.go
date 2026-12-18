@@ -26,6 +26,22 @@ func (o *Ops) K8sListNodes(ctx context.Context, agentID string) (envelope.K8sNod
 	return callK8s[envelope.K8sNodeListResult](o, ctx, agentID, envelope.MethodK8sNodeList, nil)
 }
 
+func (o *Ops) K8sCordonNode(ctx context.Context, agentID string, p envelope.K8sNodeCordonPayload) (envelope.K8sActionResult, *ConnError) {
+	return callK8s[envelope.K8sActionResult](o, ctx, agentID, envelope.MethodK8sNodeCordon, p)
+}
+
+func (o *Ops) K8sDrainNode(ctx context.Context, agentID string, p envelope.K8sNodeDrainPayload) (envelope.K8sNodeDrainResult, *ConnError) {
+	return callK8s[envelope.K8sNodeDrainResult](o, ctx, agentID, envelope.MethodK8sNodeDrain, p)
+}
+
+func (o *Ops) K8sDeleteNode(ctx context.Context, agentID string, ref envelope.K8sNodeRef) (envelope.K8sActionResult, *ConnError) {
+	return callK8s[envelope.K8sActionResult](o, ctx, agentID, envelope.MethodK8sNodeDelete, ref)
+}
+
+func (o *Ops) K8sUpdateNodeLabels(ctx context.Context, agentID string, p envelope.K8sNodeLabelsPayload) (envelope.K8sActionResult, *ConnError) {
+	return callK8s[envelope.K8sActionResult](o, ctx, agentID, envelope.MethodK8sNodeLabels, p)
+}
+
 func (o *Ops) K8sListWorkloads(ctx context.Context, agentID, namespace string) (envelope.K8sWorkloadListResult, *ConnError) {
 	return callK8s[envelope.K8sWorkloadListResult](o, ctx, agentID, envelope.MethodK8sWorkloadList, envelope.K8sNamespaceQuery{Namespace: namespace})
 }
@@ -112,4 +128,16 @@ func (o *Ops) K8sStackResources(ctx context.Context, agentID string, q envelope.
 
 func (o *Ops) K8sStackDelete(ctx context.Context, agentID string, q envelope.K8sStackQuery) (envelope.K8sStackDeleteResult, *ConnError) {
 	return callK8s[envelope.K8sStackDeleteResult](o, ctx, agentID, envelope.MethodK8sStackDelete, q)
+}
+
+func (o *Ops) K8sAdoptCandidates(ctx context.Context, agentID, namespace string) (envelope.K8sAdoptCandidatesResult, *ConnError) {
+	return callK8s[envelope.K8sAdoptCandidatesResult](o, ctx, agentID, envelope.MethodK8sAdoptCandidates, envelope.K8sNamespaceQuery{Namespace: namespace})
+}
+
+func (o *Ops) K8sAdoptPreview(ctx context.Context, agentID string, p envelope.K8sAdoptExportPayload) (envelope.K8sAdoptPreviewResult, *ConnError) {
+	return callK8s[envelope.K8sAdoptPreviewResult](o, ctx, agentID, envelope.MethodK8sAdoptPreview, p)
+}
+
+func (o *Ops) K8sAdoptLabel(ctx context.Context, agentID string, p envelope.K8sAdoptLabelPayload) (envelope.K8sApplyResult, *ConnError) {
+	return callK8s[envelope.K8sApplyResult](o, ctx, agentID, envelope.MethodK8sAdoptLabel, p)
 }

@@ -1,17 +1,21 @@
 import { httpDelete, httpGet, httpPost, httpPut } from './request'
 import type {
+  K8sAdoptCandidate,
+  K8sAdoptPreviewResult,
   K8sAppliedResource,
   K8sClusterSummary,
   K8sConfigMapDetail,
   K8sConfigMapSummary,
   K8sEventItem,
   K8sIngressItem,
+  K8sNodeDrainResult,
   K8sNodeInfo,
   K8sPodDetail,
   K8sPodExecResult,
   K8sPodLogsResult,
   K8sPodSummary,
   K8sPVCItem,
+  K8sResourceRef,
   K8sSecretDetail,
   K8sSecretSummary,
   K8sServiceItem,
@@ -39,6 +43,26 @@ export async function getK8sSummary(agentId: string): Promise<K8sClusterSummary>
 export async function listK8sNodes(agentId: string): Promise<{ nodes: K8sNodeInfo[]; metrics_available: boolean }> {
   const res = await httpGet<{ nodes?: K8sNodeInfo[]; metrics_available?: boolean }>(`${k8sBase(agentId)}/nodes`)
   return { nodes: res.nodes ?? [], metrics_available: Boolean(res.metrics_available) }
+}
+
+export async function cordonK8sNode(agentId: string, name: string, unschedulable: boolean): Promise<{ ok: boolean; message?: string }> {
+  return httpPost(`${k8sBase(agentId)}/nodes/${encodeURIComponent(name)}/cordon`, { unschedulable })
+}
+
+export async function drainK8sNode(agentId: string, name: string, gracePeriodSec = 30): Promise<K8sNodeDrainResult> {
+  return httpPost(`${k8sBase(agentId)}/nodes/${encodeURIComponent(name)}/drain`, { grace_period_sec: gracePeriodSec })
+}
+
+export async function deleteK8sNode(agentId: string, name: string): Promise<{ ok: boolean; message?: string }> {
+  return httpDelete(`${k8sBase(agentId)}/nodes/${encodeURIComponent(name)}`)
+}
+
+export async function updateK8sNodeLabels(
+  agentId: string,
+  name: string,
+  labels: Record<string, string | null>
+): Promise<{ ok: boolean; message?: string }> {
+  return httpPut(`${k8sBase(agentId)}/nodes/${encodeURIComponent(name)}/labels`, { labels })
 }
 
 export async function listK8sWorkloads(agentId: string, namespace?: string): Promise<K8sWorkloadSummary[]> {
@@ -214,4 +238,23 @@ export async function rollbackK8sStack(
 
 export async function deleteK8sStack(agentId: string, name: string, purge: boolean): Promise<{ deleted?: K8sAppliedResource[] }> {
   return httpDelete(`${k8sBase(agentId)}/stacks/${encodeURIComponent(name)}${purge ? '?purge=true' : ''}`)
+}
+
+export async function listK8sAdoptCandidates(agentId: string, namespace?: string): Promise<K8sAdoptCandidate[]> {
+  const res = await httpGet<{ items?: K8sAdoptCandidate[] }>(`${k8sBase(agentId)}/adopt/candidates${nsQuery(namespace)}`)
+  return res.items ?? []
+}
+
+export async function previewK8sAdoptYAML(
+  agentId: string,
+  body: { namespace?: string; resources: K8sResourceRef[] }
+): Promise<K8sAdoptPreviewResult> {
+  return httpPost(`${k8sBase(agentId)}/adopt/preview`, body)
+}
+
+export async function adoptK8sStack(
+  agentId: string,
+  body: { name: string; namespace?: string; content: string; env_content?: string; note?: string; resources: K8sResourceRef[] }
+): Promise<{ stack: K8sStackView; applied?: K8sAppliedResource[] }> {
+  return httpPost(`${k8sBase(agentId)}/adopt`, body)
 }

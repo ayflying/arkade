@@ -28,7 +28,38 @@ export interface K8sNodeInfo {
   memory_usage_bytes?: number
   memory_cap_bytes?: number
   metrics_available: boolean
+  labels?: Record<string, string>
   created_at: number
+}
+
+export interface K8sNodeDrainResult {
+  ok: boolean
+  evicted: number
+  skipped: number
+  message?: string
+}
+
+export interface K8sResourceRef {
+  api_version: string
+  kind: string
+  namespace?: string
+  name: string
+}
+
+export interface K8sAdoptCandidate {
+  api_version: string
+  kind: string
+  namespace: string
+  name: string
+  app_label?: string
+  ready_summary?: string
+  images?: string[]
+  created_at: number
+}
+
+export interface K8sAdoptPreviewResult {
+  yaml: string
+  count: number
 }
 
 export interface K8sWorkloadSummary {

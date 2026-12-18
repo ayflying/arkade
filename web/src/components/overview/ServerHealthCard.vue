@@ -81,7 +81,7 @@ const fallbackMessage = computed(() => {
       <div class="server-card__title-group">
         <router-link
           class="server-card__name"
-          :to="{ name: 'agent-stacks', params: { id: props.row.agent.id } }"
+          :to="{ name: props.row.agent.runtime === 'kubernetes' ? 'agent-k8s-stacks' : 'agent-stacks', params: { id: props.row.agent.id } }"
           :title="displayName"
         >
           {{ displayName }}

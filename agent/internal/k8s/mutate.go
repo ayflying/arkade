@@ -207,6 +207,24 @@ func (c *Client) ListStackResources(ctx context.Context, req envelope.K8sStackQu
 		}
 	}
 	podsRes, _ := c.listPodsFiltered(ctx, req.Namespace, selector)
+	// 无感接管只给工作负载本身打 arkade.io/stack 标签、不重启原 Pod；
+	// 按工作负载 selector 补齐关联 Pod 并去重，确保接管后立即可见运行中的 Pod。
+	seenPods := make(map[string]struct{}, len(podsRes.Pods))
+	pods := make([]envelope.K8sPodSummary, 0, len(podsRes.Pods))
+	for _, p := range podsRes.Pods {
+		key := p.Namespace + "/" + p.Name
+		if _, dup := seenPods[key]; !dup {
+			seenPods[key] = struct{}{}
+			pods = append(pods, p)
+		}
+	}
+	for _, p := range c.listWorkloadPodsBySelector(ctx, workloads) {
+		key := p.Namespace + "/" + p.Name
+		if _, dup := seenPods[key]; !dup {
+			seenPods[key] = struct{}{}
+			pods = append(pods, p)
+		}
+	}
 
 	var resources []envelope.K8sAppliedResource
 	for _, w := range workloads {
@@ -250,7 +268,7 @@ func (c *Client) ListStackResources(ctx context.Context, req envelope.K8sStackQu
 	return envelope.K8sStackResourcesResult{
 		Resources: resources,
 		Workloads: workloads,
-		Pods:      podsRes.Pods,
+		Pods:      pods,
 	}, nil
 }
 

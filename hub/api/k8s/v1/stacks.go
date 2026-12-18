@@ -114,3 +114,35 @@ type DeleteStackReq struct {
 type DeleteStackRes struct {
 	Deleted []envelope.K8sAppliedResource `json:"deleted,omitempty"`
 }
+
+type AdoptCandidatesReq struct {
+	g.Meta    `path:"/api/agents/{agentID}/k8s/adopt/candidates" method:"get" tags:"K8sStacks"`
+	AgentID   string `json:"-" in:"path"`
+	Namespace string `json:"namespace" in:"query"`
+}
+type AdoptCandidatesRes struct {
+	AgentID string                       `json:"agent_id"`
+	Items   []envelope.K8sAdoptCandidate `json:"items"`
+}
+
+type AdoptPreviewReq struct {
+	g.Meta    `path:"/api/agents/{agentID}/k8s/adopt/preview" method:"post" tags:"K8sStacks"`
+	AgentID   string                    `json:"-" in:"path"`
+	Namespace string                    `json:"namespace,omitempty"`
+	Resources []envelope.K8sResourceRef `json:"resources"`
+}
+type AdoptPreviewRes struct {
+	YAML  string `json:"yaml"`
+	Count int    `json:"count"`
+}
+
+type AdoptStackReq struct {
+	g.Meta     `path:"/api/agents/{agentID}/k8s/adopt" method:"post" tags:"K8sStacks"`
+	AgentID    string                    `json:"-" in:"path"`
+	Name       string                    `json:"name"`
+	Namespace  string                    `json:"namespace,omitempty"`
+	Content    string                    `json:"content"`
+	EnvContent string                    `json:"env_content,omitempty"`
+	Note       string                    `json:"note,omitempty"`
+	Resources  []envelope.K8sResourceRef `json:"resources"`
+}

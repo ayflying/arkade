@@ -17,13 +17,11 @@
  * 表单校验在前端先做一轮（名称格式、内容非空），
  * 避免用户写完一大段 YAML 提交后才被后端打回。
  */
-import { computed, onUnmounted, ref } from 'vue'
+import { onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { NAlert, NButton, NForm, NFormItem, NInput } from 'naive-ui'
-import type { FormInst, FormRules } from 'naive-ui'
+import { NAlert, NButton, NFormItem } from 'naive-ui'
 import PageHeader from '@/components/common/PageHeader.vue'
-import CodeEditor from '@/components/common/CodeEditor.vue'
-import StackEnvEditor from '@/components/stack/StackEnvEditor.vue'
+import StackCreateForm from '@/components/stack/StackCreateForm.vue'
 import StackProfilesEditor from '@/components/stack/StackProfilesEditor.vue'
 import StackOperationModal from '@/components/stack/StackOperationModal.vue'
 import { useCurrentAgent } from '@/composables/useCurrentAgent'
@@ -32,7 +30,7 @@ import { toastSuccess, toastWarning } from '@/utils/feedback'
 const router = useRouter()
 const { agentId, isOnline, displayName } = useCurrentAgent()
 
-const formRef = ref<FormInst | null>(null)
+const formRef = ref<InstanceType<typeof StackCreateForm> | null>(null)
 /** 是否显示新建执行弹窗 */
 const createShow = ref(false)
 /** 创建任务已失败（配置很可能已入库）：引导去详情页部署，而不是重复 create */
@@ -95,37 +93,7 @@ const form = ref({ name: '', content: DEFAULT_COMPOSE, envContent: '' })
  * - 长度 1~64。
  */
 const NAME_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$/
-
-const rules: FormRules = {
-  name: [
-    { required: true, message: '请输入编排名', trigger: ['input', 'blur'] },
-    {
-      validator: (_rule, value: string) => {
-        if (value === '') return true
-        if (!NAME_PATTERN.test(value)) {
-          return new Error('只能包含字母、数字、下划线、连字符和点，且需以字母或数字开头')
-        }
-        return true
-      },
-      trigger: ['input', 'blur']
-    }
-  ],
-  content: [
-    { required: true, message: '请填写 compose.yml 内容', trigger: ['input', 'blur'] },
-    {
-      validator: (_rule, value: string) => {
-        // 只挡「全是空白」，不尝试校验 YAML 语法——语法错误由后端 docker compose 判定，
-        // 前端硬写一个 YAML 解析器既容易误判又要引依赖
-        if (value.trim() === '') return new Error('compose.yml 内容不能为空')
-        return true
-      },
-      trigger: ['input', 'blur']
-    }
-  ]
-}
-
-/** 内容行数：给编辑器一个「写到哪了」的提示 */
-const lineCount = computed(() => form.value.content.split('\n').length)
+const NAME_PATTERN_MESSAGE = '只能包含字母、数字、下划线、连字符和点，且需以字母或数字开头'
 
 /** 提交 */
 async function handleSubmit(): Promise<void> {
@@ -304,33 +272,21 @@ onUnmounted(() => {
       <n-alert type="error" closable @close="submitError = ''">{{ submitError }}</n-alert>
     </div>
 
-    <div class="stack-create__card">
-      <n-form ref="formRef" :model="form" :rules="rules" label-placement="top">
-        <n-form-item label="编排名" path="name">
-          <n-input
-            v-model:value="form.name"
-            placeholder="例如 my-app（仅字母、数字、下划线、连字符、点）"
-            :disabled="submitting"
-          />
-        </n-form-item>
-
-        <n-form-item label="compose.yml" path="content">
-          <div class="editor">
-            <div class="editor__bar">
-              <span class="editor__hint">直接粘贴或编辑 YAML 内容</span>
-              <span class="editor__meta">{{ lineCount }} 行</span>
-            </div>
-            <!-- 共享 CodeMirror 编辑器：行号、YAML 高亮、两空格缩进 -->
-            <code-editor
-              v-model="form.content"
-              aria-label="compose.yml 内容"
-              :disabled="submitting"
-              :min-height="380"
-              :max-height="560"
-            />
-          </div>
-        </n-form-item>
-
+    <stack-create-form
+      ref="formRef"
+      v-model:name="form.name"
+      v-model:content="form.content"
+      v-model:env-content="form.envContent"
+      name-placeholder="例如 my-app（仅字母、数字、下划线、连字符、点）"
+      :name-pattern="NAME_PATTERN"
+      :name-pattern-message="NAME_PATTERN_MESSAGE"
+      content-label="compose.yml"
+      content-hint="直接粘贴或编辑 YAML 内容"
+      content-aria-label="compose.yml 内容"
+      content-empty-message="请填写 compose.yml 内容"
+      :disabled="submitting"
+    >
+      <template #after-editor>
         <n-form-item label="启用 Profiles">
           <stack-profiles-editor
             :compose-content="form.content"
@@ -338,103 +294,37 @@ onUnmounted(() => {
             :disabled="submitting"
           />
         </n-form-item>
+      </template>
 
+      <template #footer>
         <!--
-          .env 编辑区：紧贴 compose 编辑器下方。
-          默认收起+打码（里面通常是密码），用户显式展开才编辑。
-          放在 compose 之后而不是之前：用户的注意力顺序是「先写 compose，
-          发现有 ${VAR} 才需要 .env」，顺序反了会让人以为必须先配环境变量。
+          新建走操作任务：Hub 在 create 成功持久化之后才返回 202，
+          再由 Hub 注入 spec 下发执行 up。弹窗展示真实命令与实时输出。
+          成功后由 handleCreateFinished 跳详情页；失败留在本页并保留表单。
+          常驻实例（不 v-if 销毁 pendingCreate）：关闭仅隐藏。
         -->
-        <n-form-item label="环境变量 .env">
-          <stack-env-editor
-            v-model="form.envContent"
-            :disabled="submitting"
-            class="stack-create__env"
-          />
-        </n-form-item>
-      </n-form>
-
-    <!--
-      新建走操作任务：Hub 在 create 成功持久化之后才返回 202，
-      再由 Hub 注入 spec 下发执行 up。弹窗展示真实命令与实时输出。
-      成功后由 handleCreateFinished 跳详情页；失败留在本页并保留表单。
-    -->
-    <!--
-      常驻实例（不 v-if）：关闭仅隐藏。若用 v-if 卸载，进行中/未知状态的
-      创建任务连同 request_id 一起丢失，再点创建就可能重复执行。
-    -->
-    <stack-operation-modal
-      v-if="pendingCreate !== null"
-      :show="createShow"
-      :agent-id="agentId ?? ''"
-      :stack-name="pendingCreate?.name ?? ''"
-      action="up"
-      online
-      create
-      :content="pendingCreate?.content"
-      :env-content="pendingCreate?.envContent"
-      auto-start
-      @finished="handleCreateFinished"
-      @busy="createBusy = $event"
-      @update:show="handleCreateShow"
-    />
-    </div>
+        <stack-operation-modal
+          v-if="pendingCreate !== null"
+          :show="createShow"
+          :agent-id="agentId ?? ''"
+          :stack-name="pendingCreate?.name ?? ''"
+          action="up"
+          online
+          create
+          :content="pendingCreate?.content"
+          :env-content="pendingCreate?.envContent"
+          auto-start
+          @finished="handleCreateFinished"
+          @busy="createBusy = $event"
+          @update:show="handleCreateShow"
+        />
+      </template>
+    </stack-create-form>
   </div>
 </template>
 
 <style scoped>
 .stack-create__alert {
   margin-bottom: 16px;
-}
-
-.stack-create__card {
-  background: var(--arkade-surface-bg);
-  border-radius: 8px;
-  padding: 20px;
-}
-
-.editor {
-  width: 100%;
-  border: 1px solid var(--arkade-border-color);
-  border-radius: 6px;
-  overflow: hidden;
-}
-
-.editor__bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 6px 10px;
-  background: var(--arkade-page-bg);
-  border-bottom: 1px solid var(--arkade-border-color);
-  font-size: 12px;
-  color: var(--arkade-text-tertiary);
-}
-
-/* 行数与提示分离，避免长提示挤掉行数 */
-.editor__meta {
-  flex-shrink: 0;
-}
-
-/*
- * 等宽字体 + 略小字号 + 1.6 行高：
- * YAML 靠缩进表达层级，等宽字体才能让缩进对齐看得准。
- */
-.editor__input :deep(textarea) {
-  font-family: var(--arkade-mono-font);
-  font-size: 13px;
-  line-height: 1.6;
-  tab-size: 2;
-}
-
-/* 编辑器外边距清零，让边框贴合容器 */
-.editor__input :deep(.n-input__border),
-.editor__input :deep(.n-input__state-border) {
-  display: none;
-}
-
-/* .env 编辑区占满整行：它是个独立的折叠块，不是窄输入框 */
-.stack-create__env {
-  width: 100%;
 }
 </style>

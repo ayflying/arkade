@@ -53,9 +53,14 @@ test('一键批量更新包含在线 Kubernetes / K3s 集群 Agent', () => {
 
 test('全部 K8s 页面与组件 SFC 编译通过且 Naive UI import 完整', () => {
   const targets = [
+    'components/stack/StackCreateForm.vue',
+    'views/StackCreateView.vue',
     'components/k8s/K8sPodLogDrawer.vue',
     'components/k8s/K8sPodTerminalDrawer.vue',
     'components/k8s/K8sStackRevisionsDrawer.vue',
+    'components/k8s/K8sNodeLabelsModal.vue',
+    'components/k8s/K8sJoinNodeModal.vue',
+    'components/k8s/K8sAdoptStackModal.vue',
     'views/k8s/K8sWorkloadsView.vue',
     'views/k8s/K8sPodsView.vue',
     'views/k8s/K8sNodesView.vue',
@@ -97,4 +102,16 @@ test('全部 K8s 页面与组件 SFC 编译通过且 Naive UI import 完整', ()
     const missing = usedTags.filter((tag) => !new RegExp(`\\b${toPascal(tag)}\\b`).test(naiveImports))
     assert.deepEqual(missing, [], `${rel} 缺少 Naive UI import: ${missing.join(', ')}`)
   }
+})
+
+test('Docker 与 K3s 新建编排共用 StackCreateForm，且进入 K3s 默认落地应用编排', () => {
+  const dockerCreate = readFileSync(resolve(root, 'src/views/StackCreateView.vue'), 'utf8')
+  const k8sCreate = readFileSync(resolve(root, 'src/views/k8s/K8sStackCreateView.vue'), 'utf8')
+  const agentList = readFileSync(resolve(root, 'src/views/AgentListView.vue'), 'utf8')
+  const healthCard = readFileSync(resolve(root, 'src/components/overview/ServerHealthCard.vue'), 'utf8')
+
+  assert.match(dockerCreate, /StackCreateForm/)
+  assert.match(k8sCreate, /StackCreateForm/)
+  assert.match(agentList, /agent\.runtime === 'kubernetes' \? 'agent-k8s-stacks' : 'agent-stacks'/)
+  assert.match(healthCard, /runtime === 'kubernetes' \? 'agent-k8s-stacks' : 'agent-stacks'/)
 })

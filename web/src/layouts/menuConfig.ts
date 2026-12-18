@@ -208,6 +208,7 @@ const ROUTE_TO_MENU_KEY: Record<string, string> = {
   'agent-volume-files': 'agent-volumes',
   // Kubernetes / K3s 集群操作菜单
   'agent-k8s-stacks': 'agent-k8s-stacks',
+  'agent-k8s-stack-create': 'agent-k8s-stacks',
   'agent-k8s-stack-detail': 'agent-k8s-stacks',
   'agent-k8s-workloads': 'agent-k8s-workloads',
   'agent-k8s-pods': 'agent-k8s-pods',

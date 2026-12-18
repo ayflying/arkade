@@ -2,17 +2,14 @@
 /**
  * 新建 K8s / K3s 应用编排独立页（/agents/:id/k8s/stacks/new）。
  *
- * 与 Docker 侧 StackCreateView.vue 保持一致的布局与操作体验：
- * 独立全宽编辑页（不使用弹窗），包含编排名、默认命名空间、大面积 YAML 编辑器，
- * 以及紧贴下方的折叠打码 .env 环境变量编辑区（部署前按 ${VAR} / ${VAR:-default} 执行模板替换）。
+ * 与 Docker 侧 StackCreateView.vue 共用同一个 StackCreateForm 自定义组件，
+ * 保证两边的新建编排格式、视觉与 .env 交互完全一致。
  */
-import { computed, onUnmounted, ref } from 'vue'
+import { onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { NAlert, NButton, NForm, NFormItem, NInput } from 'naive-ui'
-import type { FormInst, FormRules } from 'naive-ui'
+import { NAlert, NButton, NFormItem, NInput } from 'naive-ui'
 import PageHeader from '@/components/common/PageHeader.vue'
-import CodeEditor from '@/components/common/CodeEditor.vue'
-import StackEnvEditor from '@/components/stack/StackEnvEditor.vue'
+import StackCreateForm from '@/components/stack/StackCreateForm.vue'
 import { createK8sStack } from '@/api/k8s'
 import { useCurrentAgent } from '@/composables/useCurrentAgent'
 import { toastError, toastSuccess } from '@/utils/feedback'
@@ -24,7 +21,7 @@ const props = defineProps<Props>()
 const router = useRouter()
 const { isOnline, displayName } = useCurrentAgent()
 
-const formRef = ref<FormInst | null>(null)
+const formRef = ref<InstanceType<typeof StackCreateForm> | null>(null)
 const submitting = ref(false)
 const submitError = ref('')
 
@@ -58,34 +55,7 @@ const form = ref({
 })
 
 const NAME_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/
-
-const rules: FormRules = {
-  name: [
-    { required: true, message: '请输入编排名', trigger: ['input', 'blur'] },
-    {
-      validator: (_rule, value: string) => {
-        if (value === '') return true
-        if (!NAME_PATTERN.test(value)) {
-          return new Error('只能包含小写字母、数字、下划线和连字符，且需以小写字母或数字开头')
-        }
-        return true
-      },
-      trigger: ['input', 'blur']
-    }
-  ],
-  content: [
-    { required: true, message: '请填写 Kubernetes YAML 内容', trigger: ['input', 'blur'] },
-    {
-      validator: (_rule, value: string) => {
-        if (value.trim() === '') return new Error('YAML 内容不能为空')
-        return true
-      },
-      trigger: ['input', 'blur']
-    }
-  ]
-}
-
-const lineCount = computed(() => form.value.content.split('\n').length)
+const NAME_PATTERN_MESSAGE = '只能包含小写字母、数字、下划线和连字符，且需以小写字母或数字开头'
 
 async function handleSubmit(applyNow: boolean): Promise<void> {
   if (!props.id || submitting.value) return
@@ -155,97 +125,42 @@ onUnmounted(() => {
       <n-alert type="error" closable @close="submitError = ''">{{ submitError }}</n-alert>
     </div>
 
-    <div class="stack-create__card">
-      <n-form ref="formRef" :model="form" :rules="rules" label-placement="top">
-        <div class="stack-create__meta-row">
-          <n-form-item label="编排名" path="name">
-            <n-input
-              v-model:value="form.name"
-              placeholder="例如 web-app（仅小写字母、数字、下划线、连字符）"
-              :disabled="submitting"
-            />
-          </n-form-item>
+    <stack-create-form
+      ref="formRef"
+      v-model:name="form.name"
+      v-model:content="form.content"
+      v-model:env-content="form.envContent"
+      name-placeholder="例如 web-app（仅小写字母、数字、下划线、连字符）"
+      :name-pattern="NAME_PATTERN"
+      :name-pattern-message="NAME_PATTERN_MESSAGE"
+      content-label="manifest.yaml（支持 --- 多文档）"
+      content-hint="直接粘贴或编辑多文档 YAML；支持 ${VAR} 或 ${VAR:-默认值} 引用下方 .env 变量"
+      content-aria-label="Kubernetes YAML 编排内容"
+      content-empty-message="请填写 Kubernetes YAML 内容"
+      :disabled="submitting"
+    >
+      <template #after-name>
+        <div class="k8s-create__extra-row">
           <n-form-item label="默认命名空间">
-            <n-input
-              v-model:value="form.namespace"
-              placeholder="default"
-              :disabled="submitting"
-            />
+            <n-input v-model:value="form.namespace" placeholder="default" :disabled="submitting" />
           </n-form-item>
           <n-form-item label="版本备注（可选）">
-            <n-input
-              v-model:value="form.note"
-              placeholder="例如 首次部署 v1"
-              :disabled="submitting"
-            />
+            <n-input v-model:value="form.note" placeholder="例如 首次部署 v1" :disabled="submitting" />
           </n-form-item>
         </div>
-
-        <n-form-item label="manifest.yaml（支持 --- 多文档）" path="content">
-          <div class="editor">
-            <div class="editor__bar">
-              <span class="editor__hint">支持多文档 Kubernetes YAML；可使用 ${VAR} 或 ${VAR:-默认值} 引用下方 .env 变量</span>
-              <span class="editor__meta">{{ lineCount }} 行</span>
-            </div>
-            <code-editor
-              v-model="form.content"
-              aria-label="Kubernetes YAML 编排内容"
-              :disabled="submitting"
-              :min-height="380"
-              :max-height="560"
-            />
-          </div>
-        </n-form-item>
-
-        <n-form-item label="环境变量 .env">
-          <stack-env-editor
-            v-model="form.envContent"
-            :disabled="submitting"
-            class="stack-create__env"
-          />
-        </n-form-item>
-      </n-form>
-    </div>
+      </template>
+    </stack-create-form>
   </div>
 </template>
 
 <style scoped>
 .stack-create__alert {
-  margin-bottom: var(--space-4, 16px);
+  margin-bottom: 16px;
 }
-.stack-create__card {
-  background: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg, 10px);
-  padding: var(--space-5, 20px);
-}
-.stack-create__meta-row {
+
+.k8s-create__extra-row {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   gap: 0 16px;
-}
-.stack-create__env {
-  width: 100%;
-}
-.editor {
-  width: 100%;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md, 8px);
-  overflow: hidden;
-}
-.editor__bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 6px 12px;
-  font-size: 12px;
-  color: var(--text-muted);
-  background: var(--bg-subtle);
-  border-bottom: 1px solid var(--border-subtle);
-}
-.editor__meta {
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
 }
 </style>

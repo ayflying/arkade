@@ -8,6 +8,7 @@ import { useRouter } from 'vue-router'
 import { NAlert, NButton, NDataTable, NSpace, NTag, type DataTableColumns } from 'naive-ui'
 import PageHeader from '@/components/common/PageHeader.vue'
 import RelativeTime from '@/components/common/RelativeTime.vue'
+import K8sAdoptStackModal from '@/components/k8s/K8sAdoptStackModal.vue'
 import { applyK8sStack, deleteK8sStack, listK8sStacks } from '@/api/k8s'
 import type { K8sStackView } from '@/types/k8s'
 import { confirmAction } from '@/utils/confirm'
@@ -22,6 +23,7 @@ const router = useRouter()
 const loading = ref(false)
 const errorText = ref('')
 const stacks = ref<K8sStackView[]>([])
+const adoptShow = ref(false)
 
 async function load(): Promise<void> {
   if (!props.id) return
@@ -44,6 +46,10 @@ function openCreate(): void {
 
 function openDetail(row: K8sStackView): void {
   void router.push({ name: 'agent-k8s-stack-detail', params: { id: props.id, name: row.name } })
+}
+
+function handleAdopted(name: string): void {
+  void router.push({ name: 'agent-k8s-stack-detail', params: { id: props.id, name } })
 }
 
 async function handleApply(row: K8sStackView): Promise<void> {
@@ -135,6 +141,7 @@ const columns: DataTableColumns<K8sStackView> = [
     <page-header title="应用编排" subtitle="声明式多文档 YAML 清单管理，支持 .env 变量替换、版本号追踪与历史回滚">
       <template #actions>
         <n-button size="small" :loading="loading" @click="load">刷新</n-button>
+        <n-button size="small" secondary @click="adoptShow = true">接管已有资源</n-button>
         <n-button size="small" type="primary" @click="openCreate">新建编排</n-button>
       </template>
     </page-header>
@@ -149,5 +156,7 @@ const columns: DataTableColumns<K8sStackView> = [
       :bordered="false"
       :scroll-x="960"
     />
+
+    <k8s-adopt-stack-modal v-model:show="adoptShow" :agent-id="props.id" @adopted="handleAdopted" />
   </div>
 </template>

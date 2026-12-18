@@ -282,6 +282,9 @@ var auditRoutes = map[string]auditRoute{
 	},
 
 	// ---- Kubernetes / K3s ----
+	"/api/agents/{agentID}/k8s/nodes/{name}/cordon":                         {Action: audit.ActionK8sNodeCordon, TargetParam: "name"},
+	"/api/agents/{agentID}/k8s/nodes/{name}/drain":                          {Action: audit.ActionK8sNodeDrain, TargetParam: "name"},
+	"/api/agents/{agentID}/k8s/nodes/{name}":                                {Action: audit.ActionK8sNodeDelete, TargetParam: "name"},
 	"/api/agents/{agentID}/k8s/workloads/{kind}/{namespace}/{name}/scale":   {Action: audit.ActionK8sWorkloadScale, TargetParam: "name"},
 	"/api/agents/{agentID}/k8s/workloads/{kind}/{namespace}/{name}/restart": {Action: audit.ActionK8sWorkloadRestart, TargetParam: "name"},
 	"/api/agents/{agentID}/k8s/workloads/{kind}/{namespace}/{name}/image":   {Action: audit.ActionK8sWorkloadImage, TargetParam: "name"},
@@ -290,6 +293,8 @@ var auditRoutes = map[string]auditRoute{
 	"/api/agents/{agentID}/k8s/stacks":                                      {Action: audit.ActionK8sStackCreate},
 	"/api/agents/{agentID}/k8s/stacks/{name}/apply":                         {Action: audit.ActionK8sStackApply, TargetParam: "name"},
 	"/api/agents/{agentID}/k8s/stacks/{name}/rollback":                      {Action: audit.ActionK8sStackRollback, TargetParam: "name"},
+	"/api/agents/{agentID}/k8s/adopt/preview":                               {Action: audit.ActionK8sStackPreview},
+	"/api/agents/{agentID}/k8s/adopt":                                       {Action: audit.ActionK8sStackAdopt},
 }
 
 // auditUpdateOverrides 覆盖「同一路径、不同方法对应不同动作」的情况。
@@ -310,6 +315,7 @@ var auditDeleteOverrides = map[string]auditRoute{
 	"/api/agents/{agentID}/stacks/{name}":                 {Action: audit.ActionStackDelete, TargetParam: "name"},
 	"/api/agents/{agentID}/stacks/{name}/backup-schedule": {Action: audit.ActionStackBackupScheduleDelete, TargetParam: "name"},
 	"/api/agents/{agentID}/k8s/stacks/{name}":             {Action: audit.ActionK8sStackDelete, TargetParam: "name"},
+	"/api/agents/{agentID}/k8s/nodes/{name}":              {Action: audit.ActionK8sNodeDelete, TargetParam: "name"},
 }
 
 // auditPutOverrides 覆盖 PUT 方法对应的动作。
@@ -322,6 +328,7 @@ var auditPutOverrides = map[string]auditRoute{
 	"/api/agents/{agentID}/stacks/{name}":                 {Action: audit.ActionStackUpdate, TargetParam: "name"},
 	"/api/agents/{agentID}/stacks/{name}/backup-schedule": {Action: audit.ActionStackBackupSchedule, TargetParam: "name"},
 	"/api/agents/{agentID}/k8s/stacks/{name}":             {Action: audit.ActionK8sStackUpdate, TargetParam: "name"},
+	"/api/agents/{agentID}/k8s/nodes/{name}/labels":       {Action: audit.ActionK8sNodeLabels, TargetParam: "name"},
 	"/api/users/{userID}/password":          {Action: audit.ActionUserUpdate, TargetParam: "userID"},
 	"/api/groups/{groupID}/members":         {Action: audit.ActionGroupUpdate, TargetParam: "groupID"},
 	"/api/groups/{groupID}/grants":          {Action: audit.ActionGroupUpdate, TargetParam: "groupID"},

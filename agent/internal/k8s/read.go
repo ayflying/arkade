@@ -153,6 +153,7 @@ func (c *Client) ListNodes(ctx context.Context) (envelope.K8sNodeListResult, err
 			MemoryCapacity:   it.Status.Capacity["memory"],
 			CPUCapacityMilli: parseCPUMilli(it.Status.Capacity["cpu"]),
 			MemoryCapBytes:   parseMemoryBytes(it.Status.Capacity["memory"]),
+			Labels:           it.Metadata.Labels,
 			CreatedAt:        parseK8sTime(it.Metadata.CreationTimestamp),
 		}
 		if m, ok := metricsMap[it.Metadata.Name]; ok {

@@ -166,6 +166,12 @@ const (
 	ActionK8sStackApply      = "k8s.stack_apply"
 	ActionK8sStackRollback   = "k8s.stack_rollback"
 	ActionK8sStackDelete     = "k8s.stack_delete"
+	ActionK8sStackAdopt      = "k8s.stack_adopt"
+	ActionK8sStackPreview    = "k8s.stack_preview"
+	ActionK8sNodeCordon      = "k8s.node_cordon"
+	ActionK8sNodeDrain       = "k8s.node_drain"
+	ActionK8sNodeDelete      = "k8s.node_delete"
+	ActionK8sNodeLabels      = "k8s.node_labels"
 )
 
 // 结果取值。
@@ -265,6 +271,12 @@ var labels = map[string]string{
 	ActionK8sStackApply:      "部署 K8s YAML 编排",
 	ActionK8sStackRollback:   "回滚 K8s YAML 编排版本",
 	ActionK8sStackDelete:     "删除 K8s YAML 编排",
+	ActionK8sStackAdopt:      "接管已有 K8s 资源为应用编排",
+	ActionK8sStackPreview:    "预览接管 K8s 资源 YAML",
+	ActionK8sNodeCordon:      "切换 K8s 节点调度状态",
+	ActionK8sNodeDrain:       "排空维护 K8s 节点",
+	ActionK8sNodeDelete:      "移除 K8s 集群节点",
+	ActionK8sNodeLabels:      "更新 K8s 节点标签",
 }
 
 // ActionLabel 返回动作的中文名。

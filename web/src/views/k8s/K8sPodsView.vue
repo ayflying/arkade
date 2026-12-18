@@ -4,6 +4,7 @@
  * 支持按命名空间/关键字筛选，查看详情与 Events、查看实时日志、打开交互终端与删除重建。
  */
 import { computed, h, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import {
   NAlert,
   NButton,
@@ -33,8 +34,22 @@ interface Props {
   id: string
 }
 const props = defineProps<Props>()
+const route = useRoute()
+const router = useRouter()
 const agentIdRef = computed(() => props.id)
 const { namespace, namespaceOptions } = useK8sNamespaces(agentIdRef)
+
+const nodeFilter = computed<string>(() => {
+  const raw = route.query.node
+  const val = Array.isArray(raw) ? raw[0] : raw
+  return typeof val === 'string' ? val.trim() : ''
+})
+
+function clearNodeFilter(): void {
+  const nextQuery = { ...route.query }
+  delete nextQuery.node
+  void router.replace({ query: nextQuery })
+}
 
 const keyword = ref('')
 const loading = ref(false)
@@ -52,15 +67,18 @@ const detailLoading = ref(false)
 const detail = ref<K8sPodDetail | null>(null)
 
 const filtered = computed(() => {
+  const nf = nodeFilter.value
   const kw = keyword.value.trim().toLowerCase()
-  if (!kw) return pods.value
-  return pods.value.filter(
-    (p) =>
+  return pods.value.filter((p) => {
+    if (nf && (p.node_name ?? '') !== nf) return false
+    if (!kw) return true
+    return (
       p.name.toLowerCase().includes(kw) ||
       p.namespace.toLowerCase().includes(kw) ||
       (p.node_name ?? '').toLowerCase().includes(kw) ||
       p.status.toLowerCase().includes(kw)
-  )
+    )
+  })
 })
 
 async function load(): Promise<void> {
@@ -193,6 +211,12 @@ const columns: DataTableColumns<K8sPodSummary> = [
     </page-header>
 
     <n-alert v-if="errorText" type="error" :bordered="false" style="margin-bottom: 12px">{{ errorText }}</n-alert>
+
+    <div v-if="nodeFilter" style="margin-bottom: 12px">
+      <n-tag type="info" closable :bordered="false" @close="clearNodeFilter">
+        已按节点筛选：{{ nodeFilter }}
+      </n-tag>
+    </div>
 
     <n-data-table :columns="columns" :data="filtered" :loading="loading" :bordered="false" :scroll-x="1180" />
 

@@ -25,6 +25,39 @@ type ListNodesRes struct {
 	MetricsAvailable bool                   `json:"metrics_available"`
 }
 
+type CordonNodeReq struct {
+	g.Meta        `path:"/api/agents/{agentID}/k8s/nodes/{name}/cordon" method:"post" tags:"K8s"`
+	AgentID       string `json:"-" in:"path"`
+	Name          string `json:"-" in:"path"`
+	Unschedulable bool   `json:"unschedulable"`
+}
+
+type DrainNodeReq struct {
+	g.Meta         `path:"/api/agents/{agentID}/k8s/nodes/{name}/drain" method:"post" tags:"K8s"`
+	AgentID        string `json:"-" in:"path"`
+	Name           string `json:"-" in:"path"`
+	GracePeriodSec int    `json:"grace_period_sec,omitempty"`
+}
+type DrainNodeRes struct {
+	OK      bool   `json:"ok"`
+	Evicted int    `json:"evicted"`
+	Skipped int    `json:"skipped"`
+	Message string `json:"message,omitempty"`
+}
+
+type DeleteNodeReq struct {
+	g.Meta  `path:"/api/agents/{agentID}/k8s/nodes/{name}" method:"delete" tags:"K8s"`
+	AgentID string `json:"-" in:"path"`
+	Name    string `json:"-" in:"path"`
+}
+
+type UpdateNodeLabelsReq struct {
+	g.Meta  `path:"/api/agents/{agentID}/k8s/nodes/{name}/labels" method:"put" tags:"K8s"`
+	AgentID string             `json:"-" in:"path"`
+	Name    string             `json:"-" in:"path"`
+	Labels  map[string]*string `json:"labels"`
+}
+
 type ListWorkloadsReq struct {
 	g.Meta    `path:"/api/agents/{agentID}/k8s/workloads" method:"get" tags:"K8s"`
 	AgentID   string `json:"-" in:"path"`

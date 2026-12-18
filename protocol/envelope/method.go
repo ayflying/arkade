@@ -305,11 +305,15 @@ const (
 	// Kubernetes / K3s 集群管理原语。
 	//
 	// 仅在运行时为 kubernetes（含 K3s）时注册，与 Docker/Podman 方法完全隔离。
-	MethodK8sClusterSummary = "k8s.cluster.summary"
-	MethodK8sNodeList       = "k8s.node.list"
-	MethodK8sWorkloadList   = "k8s.workload.list"
-	MethodK8sWorkloadGet    = "k8s.workload.get"
-	MethodK8sWorkloadScale  = "k8s.workload.scale"
+	MethodK8sClusterSummary   = "k8s.cluster.summary"
+	MethodK8sNodeList         = "k8s.node.list"
+	MethodK8sNodeCordon       = "k8s.node.cordon"
+	MethodK8sNodeDrain        = "k8s.node.drain"
+	MethodK8sNodeDelete       = "k8s.node.delete"
+	MethodK8sNodeLabels       = "k8s.node.labels"
+	MethodK8sWorkloadList     = "k8s.workload.list"
+	MethodK8sWorkloadGet      = "k8s.workload.get"
+	MethodK8sWorkloadScale    = "k8s.workload.scale"
 	MethodK8sWorkloadRestart  = "k8s.workload.restart"
 	MethodK8sWorkloadSetImage = "k8s.workload.set_image"
 	MethodK8sPodList          = "k8s.pod.list"
@@ -329,4 +333,7 @@ const (
 	MethodK8sApply            = "k8s.apply"
 	MethodK8sStackResources   = "k8s.stack.resources"
 	MethodK8sStackDelete      = "k8s.stack.delete"
+	MethodK8sAdoptCandidates  = "k8s.stack.adopt_candidates"
+	MethodK8sAdoptPreview     = "k8s.stack.adopt_preview"
+	MethodK8sAdoptLabel       = "k8s.stack.adopt_label"
 )
