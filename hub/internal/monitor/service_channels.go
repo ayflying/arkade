@@ -142,7 +142,8 @@ func (s *Service) resolveChannelConfig(ctx context.Context, ref string) (notify.
 	for _, it := range data.ChannelItems {
 		if it.ID == ref {
 			label := it.Name
-			if label == "" {
+			// 兼容旧版单实例迁移条目：保留固定类型键（email/dingtalk/...）用于投递记录与前端映射。
+			if isValidChannelKind(it.ID) || label == "" {
 				label = it.ID
 			}
 			return toNotifyChannelConfig(it, secrets.ChannelSecrets[it.ID]), label, nil
