@@ -22,6 +22,11 @@ func (c *Controller) SelfUpdateStatus(ctx context.Context, req *api.SelfUpdateSt
 	if !selfUpdateRequestPattern.MatchString(req.RequestID) {
 		return nil, badRequest("更新请求 ID 不合法")
 	}
+	if c.d.DB != nil {
+		if rec, err := c.d.DB.GetAgent(ctx, req.AgentID); err == nil && rec.Runtime == string(envelope.RuntimeKubernetes) {
+			return c.k8sSelfUpdateStatus(ctx, req.AgentID, req.RequestID), nil
+		}
+	}
 	ops := agentlink.NewOps(c.d.Registry)
 	name := envelope.SelfUpdateHelperName(req.RequestID)
 	out, cerr := ops.InspectContainer(ctx, req.AgentID, name)

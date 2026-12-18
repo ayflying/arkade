@@ -235,6 +235,26 @@ func registerK8sHandlers(reg *Registry, rt runtime.Runtime) {
 		res, err := c.DeleteStackResources(ctx, req)
 		return res, translateK8sError(err)
 	})
+	// Kubernetes / K3s 自更新：通过识别当前 Pod 所属 Deployment/StatefulSet/DaemonSet 并写入重启注解触发滚动更新。
+	reg.Register(envelope.MethodSelfUpdate, func(ctx context.Context, payload []byte) (any, error) {
+		var req envelope.SelfUpdatePayload
+		if err := decodePayloadInto(payload, &req); err != nil {
+			return nil, badRequestf("自更新载荷无效")
+		}
+		requestID := strings.TrimSpace(req.RequestID)
+		if req.Probe {
+			if requestID != "" || req.Managed != nil || req.Force {
+				return nil, badRequestf("探测不能携带更新请求 ID、强制参数或纳管配置")
+			}
+		} else if requestID == "" {
+			return nil, badRequestf("request_id 不能为空")
+		}
+		if req.Managed != nil {
+			return nil, envelope.NewError(envelope.CodeUnsupported, "Kubernetes 运行时不支持 Docker 纳管配置自更新")
+		}
+		res, err := c.SelfUpdate(ctx, req)
+		return res, translateK8sError(err)
+	})
 }
 
 func decodeK8sNamespace(payload []byte) (string, error) {

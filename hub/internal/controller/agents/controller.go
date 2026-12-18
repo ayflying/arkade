@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"sync"
 
 	"arkade/hub/internal/agentlink"
 	"arkade/hub/internal/controller"
@@ -21,7 +22,11 @@ type Deps struct {
 	Session     controller.SessionAccessor
 	Log         *slog.Logger
 }
-type Controller struct{ d Deps }
+type Controller struct {
+	d          Deps
+	k8sTrackMu sync.Mutex
+	k8sTracks  map[string]k8sSelfUpdateTrack
+}
 
 func New(d Deps) *Controller {
 	if d.Log == nil {

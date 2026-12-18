@@ -48,11 +48,19 @@ func TestK8sHandlerRegistrationAndIsolation(t *testing.T) {
 	for _, m := range reg.Methods() {
 		methods[m] = true
 	}
-	if !methods[envelope.MethodK8sNodeList] || !methods[envelope.MethodK8sApply] || !methods[envelope.MethodRuntimeInfo] {
+	if !methods[envelope.MethodK8sNodeList] || !methods[envelope.MethodK8sApply] || !methods[envelope.MethodRuntimeInfo] || !methods[envelope.MethodSelfUpdate] {
 		t.Fatalf("缺少预期的 K8s 方法，实际: %v", reg.Methods())
 	}
 	if methods[envelope.MethodContainerList] || methods[envelope.MethodComposeList] {
 		t.Fatalf("K8s 运行时不应注册 Docker 方法，实际: %v", reg.Methods())
+	}
+
+	// 验证 K8s self.update 参数校验（空 request_id 返回 bad_request）
+	badSelfResp := reg.Dispatch(context.Background(), &envelope.Envelope{
+		V: envelope.Version, ID: "self-bad", Type: envelope.TypeRequest, Method: envelope.MethodSelfUpdate, Payload: []byte(`{}`),
+	})
+	if badSelfResp.Error == nil || badSelfResp.Error.Code != envelope.CodeBadRequest {
+		t.Fatalf("空 request_id 应返回 bad_request，实际: %+v", badSelfResp.Error)
 	}
 
 	// 验证 runtime.info 返回 kubernetes 类型

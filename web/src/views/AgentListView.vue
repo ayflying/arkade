@@ -403,12 +403,16 @@ async function handleSelfUpdate(agent: Agent): Promise<void> {
     return
   }
 
+  const isK8s = agent.runtime === 'kubernetes'
   const confirmed = await confirmAction({
     title: `确认更新服务器「${name}」的 Arkade 组件？`,
-    content:
-      '将拉取该服务器编排文件中声明的镜像，并重建 Arkade 自己的容器。\n\n' +
-      '过程中与这台服务器的连接可能短暂中断，恢复后页面会继续检查更新结果。\n\n' +
-      '你的容器、数据卷与编排配置都不会被删除；如果镜像拉取失败，旧容器会保持原样不动。',
+    content: isK8s
+      ? '将触发集群内 Arkade Agent 工作负载的滚动更新，拉取最新镜像并替换 Agent Pod。\n\n' +
+        '过程中与这台集群的连接可能短暂中断，新 Pod 上线后页面会自动确认更新结果。\n\n' +
+        '集群中的业务工作负载、数据卷与编排配置都不会受影响；如果新镜像拉取失败，旧 Agent Pod 会保持运行。'
+      : '将拉取该服务器编排文件中声明的镜像，并重建 Arkade 自己的容器。\n\n' +
+        '过程中与这台服务器的连接可能短暂中断，恢复后页面会继续检查更新结果。\n\n' +
+        '你的容器、数据卷与编排配置都不会被删除；如果镜像拉取失败，旧容器会保持原样不动。',
     positiveText: '开始更新',
     negativeText: '取消'
   })

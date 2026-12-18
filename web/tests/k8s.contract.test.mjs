@@ -36,7 +36,7 @@ test('mapRuntime 准确区分 K3s 与标准 Kubernetes', () => {
   assert.equal(mapRuntime('docker', '28.0.1'), 'Docker')
 })
 
-test('一键批量更新自动跳过 Kubernetes 集群 Agent', () => {
+test('一键批量更新包含在线 Kubernetes / K3s 集群 Agent', () => {
   const res = selectBatchSelfUpdateTargets(
     [
       { id: 'agent-1', name: 'docker-1', status: 'online', runtime: 'docker' },
@@ -47,7 +47,7 @@ test('一键批量更新自动跳过 Kubernetes 集群 Agent', () => {
   )
   assert.deepEqual(
     res.targets.map((a) => a.id),
-    ['agent-1']
+    ['agent-1', 'agent-k3s']
   )
 })
 

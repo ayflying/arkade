@@ -69,7 +69,7 @@ func (c *Controller) SelfUpdate(ctx context.Context, req *api.SelfUpdateReq) (*a
 
 	requestID := newSelfUpdateRequestID()
 	payload := envelope.SelfUpdatePayload{RequestID: requestID, Force: force}
-	if c.d.Registry.IsLocal(req.AgentID) {
+	if c.d.Registry.IsLocal(req.AgentID) && rec.Runtime != string(envelope.RuntimeKubernetes) {
 		// 先让本机执行器确认自身项目；不能相信浏览器提供的项目名，
 		// 也不把 Hub 保存的 .env 发给任何远程 Agent。
 		probe, cerr := c.d.Registry.SelfUpdate(ctx, req.AgentID, envelope.SelfUpdatePayload{Probe: true})
@@ -86,8 +86,15 @@ func (c *Controller) SelfUpdate(ctx context.Context, req *api.SelfUpdateReq) (*a
 		payload.Managed = managed
 	}
 	out, cerr := c.d.Registry.SelfUpdate(ctx, req.AgentID, payload)
+	if cerr != nil && rec.Runtime == string(envelope.RuntimeKubernetes) && cerr.Code == envelope.CodeUnsupported {
+		// 旧版 K8s/K3s Agent（0.27.x / 0.28.0）尚未注册 self.update，回退用已有 k8s.workload.restart 触发滚动升级。
+		out, cerr = c.selfUpdateLegacyK8sAgent(ctx, req.AgentID)
+	}
 	if cerr != nil {
 		return nil, controller.ConnectionError(cerr)
+	}
+	if out.Accepted && rec.Runtime == string(envelope.RuntimeKubernetes) {
+		c.recordK8sSelfUpdate(req.AgentID, requestID, out.Project, out.Service)
 	}
 
 	res := &api.SelfUpdateRes{

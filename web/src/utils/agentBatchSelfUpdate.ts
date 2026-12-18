@@ -63,9 +63,6 @@ export function selectBatchSelfUpdateTargets(
       skipped.local++
       continue
     }
-    if (agent.runtime === 'kubernetes') {
-      continue
-    }
     if (updatingIds.has(agent.id)) {
       skipped.updating++
       continue
@@ -106,7 +103,7 @@ export function formatBatchSelfUpdateConfirm(
   }
 
   const lines: string[] = [
-    `将为以下 ${targets.length} 台在线远程 Agent 拉取并重建镜像（不包含 Hub 本机）：`,
+    `将为以下 ${targets.length} 台在线远程 Agent 拉取最新镜像并重建/滚动更新（不包含 Hub 本机）：`,
     listed.join('\n')
   ]
 
@@ -120,7 +117,7 @@ export function formatBatchSelfUpdateConfirm(
     lines.push(`本次自动跳过：${skipParts.join('、')}。`)
   }
 
-  lines.push('过程中各 Agent 连接可能短暂中断；你的业务容器、数据卷与编排配置均不会被删除。')
+  lines.push('过程中各 Agent 连接可能短暂中断；你的业务容器/Pod、数据卷与编排配置均不会被删除。')
   return lines.join('\n\n')
 }
 
