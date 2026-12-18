@@ -1,105 +1,155 @@
 <script setup lang="ts">
-import { computed } from 'vue';
-import { NButton, NCheckbox, NDynamicTags, NFormItem, NInput, NInputNumber, NSelect, NSpace } from 'naive-ui';
-import type { Channel, Config } from '@/api/monitor';
-import type { ChannelDraft } from './monitorForm';
-import WebhookChannelFields from './WebhookChannelFields.vue';
+import { h, ref } from 'vue'
+import { NButton, NDataTable, NEmpty, NSpace, NSwitch, NTag, type DataTableColumns } from 'naive-ui'
+import type { Channel, ChannelItemInput, ChannelItemView } from '@/api/monitor'
+import { confirmAction } from '@/utils/confirm'
+import MonitorChannelModal from './MonitorChannelModal.vue'
 
-const config = defineModel<Config>('config', { required: true });
-const draft = defineModel<ChannelDraft>('draft', { required: true });
-defineProps<{ disabled: boolean; dirty: boolean }>();
-defineEmits<{ test: [channel: Channel] }>();
-const tlsOptions = [{ label: 'STARTTLS（通常为 587）', value: 'starttls' }, { label: 'TLS（通常为 465）', value: 'tls' }];
+defineProps<{
+  items: ChannelItemView[]
+  busy: boolean
+}>()
 
-const wecomEnabled = computed({
-  get: () => Boolean(config.value.wecom_enabled),
-  set: (v: boolean) => { config.value.wecom_enabled = v; },
-});
-const feishuEnabled = computed({
-  get: () => Boolean(config.value.feishu_enabled),
-  set: (v: boolean) => { config.value.feishu_enabled = v; },
-});
-const webhookEnabled = computed({
-  get: () => Boolean(config.value.webhook_enabled),
-  set: (v: boolean) => { config.value.webhook_enabled = v; },
-});
+const emit = defineEmits<{
+  create: [payload: ChannelItemInput]
+  update: [id: string, payload: ChannelItemInput]
+  toggle: [id: string, enabled: boolean]
+  remove: [id: string]
+  test: [item: ChannelItemView]
+}>()
+
+const KIND_LABELS: Record<Channel, string> = {
+  dingtalk: '钉钉',
+  wecom: '企业微信',
+  feishu: '飞书',
+  webhook: '通用 Webhook',
+  email: '邮件'
+}
+
+const modalShow = ref(false)
+const editingItem = ref<ChannelItemView | null>(null)
+
+function openAdd(): void {
+  editingItem.value = null
+  modalShow.value = true
+}
+
+function openEdit(item: ChannelItemView): void {
+  editingItem.value = item
+  modalShow.value = true
+}
+
+function handleModalSubmit(payload: ChannelItemInput): void {
+  if (editingItem.value) {
+    emit('update', editingItem.value.id, payload)
+  } else {
+    emit('create', payload)
+  }
+  modalShow.value = false
+}
+
+async function handleRemove(item: ChannelItemView): Promise<void> {
+  const ok = await confirmAction({
+    title: `删除通知通道「${item.name}」？`,
+    content: '删除后会立即清除该通道已保存的加密密钥，且不再向此目标发送告警。',
+    positiveText: '确认删除',
+    danger: true
+  })
+  if (ok) emit('remove', item.id)
+}
+
+function summaryOf(item: ChannelItemView): string {
+  if (item.kind === 'email') {
+    const host = item.email?.host || '未填服务器'
+    const port = item.email?.port ?? 587
+    const count = item.email?.to?.length ?? 0
+    return `${host}:${port} · ${count} 位收件人`
+  }
+  const parts = [item.has_webhook ? '已配置地址' : '未配置地址']
+  if (item.kind !== 'wecom') parts.push(item.has_secret ? '含签名密钥' : '无签名密钥')
+  return parts.join(' · ')
+}
+
+const columns: DataTableColumns<ChannelItemView> = [
+  { title: '通道名称', key: 'name', minWidth: 150 },
+  {
+    title: '类型',
+    key: 'kind',
+    width: 120,
+    render: (row) => h(NTag, { size: 'small', bordered: false }, () => KIND_LABELS[row.kind] ?? row.kind)
+  },
+  { title: '配置摘要', key: 'summary', minWidth: 200, render: (row) => summaryOf(row) },
+  {
+    title: '状态',
+    key: 'enabled',
+    width: 90,
+    render: (row) =>
+      h(NSwitch, {
+        size: 'small',
+        value: row.enabled,
+        'onUpdate:value': (v: boolean) => emit('toggle', row.id, v)
+      })
+  },
+  {
+    title: '操作',
+    key: 'actions',
+    width: 190,
+    render: (row) =>
+      h(NSpace, { size: 6 }, () => [
+        h(NButton, { size: 'tiny', secondary: true, onClick: () => emit('test', row) }, () => '测试'),
+        h(NButton, { size: 'tiny', secondary: true, onClick: () => openEdit(row) }, () => '编辑'),
+        h(NButton, { size: 'tiny', type: 'error', secondary: true, onClick: () => void handleRemove(row) }, () => '删除')
+      ])
+  }
+]
 </script>
+
 <template>
-  <section>
-    <h3>通知通道</h3>
-    <p>通知密钥加密保存，不回显。未更换通知目标时，地址、签名密钥与密码留空保持原值；也可勾选清除。</p>
-    <p>更换机器人或 Webhook 地址时须重新填写签名密钥，否则会清除旧签名密钥。更换 SMTP 主机、端口、加密方式或用户名时，必须重填密码或明确清除，不能复用旧密码。</p>
-    <n-space vertical size="large">
-      <section>
-        <n-checkbox v-model:checked="config.dingtalk_enabled" :disabled="disabled">启用钉钉通知</n-checkbox>
-        <n-form-item :label="`机器人地址（${draft.has_webhook ? '已配置，留空保持' : '未配置'}）`">
-          <n-input v-model:value="draft.webhook" type="password" show-password-on="click" autocomplete="new-password" placeholder="输入完整机器人 Webhook 地址（含 access_token）" :disabled="disabled || draft.clear_webhook" />
-        </n-form-item>
-        <n-checkbox v-model:checked="draft.clear_webhook" :disabled="disabled">清除已保存的机器人地址</n-checkbox>
-        <n-form-item :label="`签名密钥（${draft.has_secret ? '已配置，留空保持' : '未配置'}）`">
-          <n-input v-model:value="draft.secret" type="password" show-password-on="click" autocomplete="new-password" placeholder="留空保持原值" :disabled="disabled || draft.clear_secret" />
-        </n-form-item>
-        <n-space align="center">
-          <n-checkbox v-model:checked="draft.clear_secret" :disabled="disabled">清除签名密钥</n-checkbox>
-          <n-button :disabled="disabled || dirty" @click="$emit('test', 'dingtalk')">测试钉钉（请先保存）</n-button>
-        </n-space>
-      </section>
-      <webhook-channel-fields
-        v-model:enabled="wecomEnabled"
-        v-model:draft="draft.wecom"
-        channel="wecom"
-        label="企业微信"
-        placeholder="输入官方企业微信机器人地址（https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=...）"
-        :disabled="disabled"
-        :dirty="dirty"
-        @test="$emit('test', $event)"
-      />
-      <webhook-channel-fields
-        v-model:enabled="feishuEnabled"
-        v-model:draft="draft.feishu"
-        channel="feishu"
-        label="飞书"
-        placeholder="输入官方飞书机器人地址（https://open.feishu.cn/open-apis/bot/v2/hook/...）"
-        :with-secret="true"
-        :disabled="disabled"
-        :dirty="dirty"
-        @test="$emit('test', $event)"
-      />
-      <webhook-channel-fields
-        v-model:enabled="webhookEnabled"
-        v-model:draft="draft.generic_webhook"
-        channel="webhook"
-        label="通用 Webhook"
-        placeholder="输入 HTTP/HTTPS 接收地址（自动附加 JSON 载荷与可选 X-Arkade-Signature 签名头）"
-        :with-secret="true"
-        secret-placeholder="可选，配置后附加 HMAC-SHA256 签名头 X-Arkade-Signature"
-        :disabled="disabled"
-        :dirty="dirty"
-        @test="$emit('test', $event)"
-      />
-      <section>
-        <n-checkbox v-model:checked="config.email_enabled" :disabled="disabled">启用邮件通知</n-checkbox>
-        <div class="email-grid">
-          <n-form-item label="SMTP 服务器"><n-input v-model:value="draft.email.host" :disabled="disabled" /></n-form-item>
-          <n-form-item label="SMTP 端口"><n-input-number v-model:value="draft.email.port" :min="1" :max="65535" :precision="0" :disabled="disabled" /></n-form-item>
-          <n-form-item label="传输加密"><n-select v-model:value="draft.email.tls_mode" :options="tlsOptions" :disabled="disabled" /></n-form-item>
-          <n-form-item label="SMTP 用户名"><n-input v-model:value="draft.email.username" :disabled="disabled" autocomplete="off" /></n-form-item>
-          <n-form-item label="发件人地址"><n-input v-model:value="draft.email.from" :disabled="disabled" /></n-form-item>
-          <n-form-item :label="`SMTP 密码（${draft.email.has_password ? '已配置，留空保持' : '未配置'}）`">
-            <n-input v-model:value="draft.password" type="password" show-password-on="click" autocomplete="new-password" placeholder="留空保持原值" :disabled="disabled || draft.clear_password" />
-          </n-form-item>
-        </div>
-        <n-form-item label="收件人邮箱（输入后按回车）"><n-dynamic-tags v-model:value="draft.email.to" :disabled="disabled" /></n-form-item>
-        <n-space align="center">
-          <n-checkbox v-model:checked="draft.clear_password" :disabled="disabled">清除 SMTP 密码</n-checkbox>
-          <n-button :disabled="disabled || dirty" @click="$emit('test', 'email')">测试邮件（请先保存）</n-button>
-        </n-space>
-      </section>
-    </n-space>
-    <p>测试仅使用已保存的配置，不会发送当前未保存的输入。</p>
+  <section class="channels-section">
+    <div class="channels-header">
+      <div>
+        <h3>通知通道</h3>
+        <p class="channels-hint">
+          通知密钥加密保存，不回显；同一种类型可添加多个通道（如多个钉钉群/邮箱），每条独立开关与测试。测试仅使用已保存的配置。
+        </p>
+      </div>
+      <n-button type="primary" size="small" :disabled="busy" @click="openAdd">添加通知通道</n-button>
+    </div>
+
+    <n-empty v-if="items.length === 0" description="暂无通知通道，点击右上角「添加通知通道」新建" />
+    <n-data-table
+      v-else
+      :columns="columns"
+      :data="items"
+      :row-key="(r: ChannelItemView) => r.id"
+      :bordered="false"
+      :scroll-x="720"
+    />
+
+    <monitor-channel-modal
+      v-model:show="modalShow"
+      :editing="editingItem"
+      :saving="busy"
+      @submit="handleModalSubmit"
+    />
   </section>
 </template>
+
 <style scoped>
-.email-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 0 20px; }
-p { color: var(--text-color-secondary); }
+.channels-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+.channels-header h3 {
+  margin: 0 0 4px;
+}
+.channels-hint {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-color-secondary);
+}
 </style>

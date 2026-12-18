@@ -36,6 +36,9 @@ func mapped(err error) error {
 	if err == nil {
 		return nil
 	}
+	if errors.Is(err, store.ErrNotFound) {
+		return controller.Failure("not_found", "通知通道不存在")
+	}
 	if errors.Is(err, store.ErrConflict) {
 		return controller.Failure("conflict", "监控配置已被修改，请刷新后重试")
 	}
@@ -102,4 +105,79 @@ func (c *Controller) Status(ctx context.Context, _ *api.StatusReq) (*api.StatusR
 		return nil, controller.ErrInternal
 	}
 	return &api.StatusRes{Metrics: c.engine.Metrics(), Incidents: incidents, Deliveries: deliveries}, nil
+}
+
+func (c *Controller) CreateChannel(ctx context.Context, _ *api.CreateChannelReq) (*api.ChannelMutationRes, error) {
+	if err := c.admin(ctx); err != nil {
+		return nil, err
+	}
+	var input service.ChannelItemInput
+	if httpwire.DecodeJSON(httpwire.RestoreRawBody(ctx), &input) != nil {
+		return nil, controller.Failure("bad_request", "通知通道参数格式无效")
+	}
+	view, item, err := c.service.CreateChannel(ctx, input)
+	if err != nil {
+		return nil, mapped(err)
+	}
+	return &api.ChannelMutationRes{Version: view.Version, Channel: &item, ChannelItems: view.ChannelItems}, nil
+}
+
+func (c *Controller) UpdateChannel(ctx context.Context, req *api.UpdateChannelReq) (*api.ChannelMutationRes, error) {
+	if err := c.admin(ctx); err != nil {
+		return nil, err
+	}
+	var input service.ChannelItemInput
+	if httpwire.DecodeJSON(httpwire.RestoreRawBody(ctx), &input) != nil {
+		return nil, controller.Failure("bad_request", "通知通道参数格式无效")
+	}
+	view, item, err := c.service.UpdateChannel(ctx, req.ChannelID, input)
+	if err != nil {
+		return nil, mapped(err)
+	}
+	return &api.ChannelMutationRes{Version: view.Version, Channel: &item, ChannelItems: view.ChannelItems}, nil
+}
+
+func (c *Controller) ToggleChannel(ctx context.Context, req *api.ToggleChannelReq) (*api.ChannelMutationRes, error) {
+	if err := c.admin(ctx); err != nil {
+		return nil, err
+	}
+	var input struct {
+		Enabled bool `json:"enabled"`
+	}
+	if httpwire.DecodeJSON(httpwire.RestoreRawBody(ctx), &input) != nil {
+		return nil, controller.Failure("bad_request", "通道开关请求无效")
+	}
+	view, item, err := c.service.ToggleChannel(ctx, req.ChannelID, input.Enabled)
+	if err != nil {
+		return nil, mapped(err)
+	}
+	return &api.ChannelMutationRes{Version: view.Version, Channel: &item, ChannelItems: view.ChannelItems}, nil
+}
+
+func (c *Controller) DeleteChannel(ctx context.Context, req *api.DeleteChannelReq) (*api.ChannelMutationRes, error) {
+	if err := c.admin(ctx); err != nil {
+		return nil, err
+	}
+	view, err := c.service.DeleteChannel(ctx, req.ChannelID)
+	if err != nil {
+		return nil, mapped(err)
+	}
+	return &api.ChannelMutationRes{Version: view.Version, ChannelItems: view.ChannelItems}, nil
+}
+
+func (c *Controller) TestChannel(ctx context.Context, req *api.TestChannelReq) (*api.TestRes, error) {
+	if err := c.admin(ctx); err != nil {
+		return nil, err
+	}
+	c.mu.Lock()
+	if time.Now().Before(c.nextTest) {
+		c.mu.Unlock()
+		return nil, controller.Failure("bad_request", "测试发送过于频繁，请稍后重试")
+	}
+	c.nextTest = time.Now().Add(5 * time.Second)
+	c.mu.Unlock()
+	if err := c.service.Test(ctx, req.ChannelID); err != nil {
+		return nil, controller.Failure("bad_request", "测试发送失败，请检查已保存的通道配置、凭据、TLS及网络")
+	}
+	return &api.TestRes{OK: true}, nil
 }

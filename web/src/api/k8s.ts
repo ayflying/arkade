@@ -182,7 +182,7 @@ export async function getK8sStack(agentId: string, name: string): Promise<K8sSta
 
 export async function createK8sStack(
   agentId: string,
-  body: { name: string; namespace?: string; content: string; apply?: boolean; note?: string }
+  body: { name: string; namespace?: string; content: string; env_content?: string; apply?: boolean; note?: string }
 ): Promise<{ stack: K8sStackView; applied?: K8sAppliedResource[] }> {
   return httpPost(`${k8sBase(agentId)}/stacks`, body)
 }
@@ -190,7 +190,7 @@ export async function createK8sStack(
 export async function updateK8sStack(
   agentId: string,
   name: string,
-  body: { namespace?: string; content: string; version: number; apply?: boolean; note?: string }
+  body: { namespace?: string; content: string; env_content?: string; version: number; apply?: boolean; note?: string }
 ): Promise<{ stack: K8sStackView; applied?: K8sAppliedResource[] }> {
   return httpPut(`${k8sBase(agentId)}/stacks/${encodeURIComponent(name)}`, body)
 }

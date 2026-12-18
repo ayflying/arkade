@@ -207,6 +207,7 @@ export interface K8sStackView {
   name: string
   namespace: string
   content?: string
+  env_content?: string
   version: number
   active_revision: number
   last_status: string
@@ -221,6 +222,7 @@ export interface K8sStackRevisionView {
   version: number
   namespace: string
   content: string
+  env_content?: string
   source: string
   operator_id?: string
   note?: string

@@ -16,6 +16,7 @@ type K8sStackRecord struct {
 	Name           string
 	Namespace      string
 	Content        string
+	EnvContent     string
 	Version        int64
 	ActiveRevision int64
 	LastStatus     string // draft / applied / failed
@@ -33,6 +34,7 @@ type K8sStackRevision struct {
 	Version    int64
 	Namespace  string
 	Content    string
+	EnvContent string
 	Source     string
 	OperatorID string
 	Note       string
@@ -72,7 +74,7 @@ ORDER BY name ASC`
 // GetK8sStack 获取单条 K8s YAML 编排记录。
 func (d *DB) GetK8sStack(ctx context.Context, agentID, name string) (K8sStackRecord, error) {
 	const q = `
-SELECT agent_id, name, namespace, content, version, active_revision, last_status, last_error, applied_at, created_at, updated_at
+SELECT agent_id, name, namespace, content, env_content, version, active_revision, last_status, last_error, applied_at, created_at, updated_at
 FROM k8s_stacks
 WHERE agent_id = ? AND name = ?`
 	r, err := d.gdb.GetOne(ctx, q, agentID, name)
@@ -90,6 +92,7 @@ WHERE agent_id = ? AND name = ?`
 		Name:           r["name"].String(),
 		Namespace:      r["namespace"].String(),
 		Content:        r["content"].String(),
+		EnvContent:     r["env_content"].String(),
 		Version:        r["version"].Int64(),
 		ActiveRevision: r["active_revision"].Int64(),
 		LastStatus:     r["last_status"].String(),
@@ -116,10 +119,10 @@ func (d *DB) CreateK8sStack(ctx context.Context, rec K8sStackRecord, operatorID,
 
 	const insertQ = `
 INSERT INTO k8s_stacks
-    (agent_id, name, namespace, content, version, active_revision, last_status, last_error, applied_at, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    (agent_id, name, namespace, content, env_content, version, active_revision, last_status, last_error, applied_at, created_at, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	if _, err := d.gdb.Exec(ctx, insertQ,
-		rec.AgentID, rec.Name, rec.Namespace, rec.Content, rec.Version, rec.ActiveRevision,
+		rec.AgentID, rec.Name, rec.Namespace, rec.Content, rec.EnvContent, rec.Version, rec.ActiveRevision,
 		rec.LastStatus, rec.LastError, rec.AppliedAt, rec.CreatedAt, rec.UpdatedAt,
 	); err != nil {
 		if isUniqueViolation(err) {
@@ -129,14 +132,14 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	}
 	_ = d.RecordK8sStackRevision(ctx, K8sStackRevision{
 		AgentID: rec.AgentID, StackName: rec.Name, Version: rec.Version,
-		Namespace: rec.Namespace, Content: rec.Content, Source: "create",
+		Namespace: rec.Namespace, Content: rec.Content, EnvContent: rec.EnvContent, Source: "create",
 		OperatorID: operatorID, Note: note, CreatedAt: now,
 	}, DefaultMaxStackRevisions)
 	return rec, nil
 }
 
-// UpdateK8sStack 使用乐观锁更新 K8s 编排内容并记录新历史版本。
-func (d *DB) UpdateK8sStack(ctx context.Context, agentID, name, namespace, content string, expectedVersion int64, source, operatorID, note string) (K8sStackRecord, error) {
+// UpdateK8sStack 使用乐观锁更新 K8s 编排内容（含 .env）并记录新历史版本。
+func (d *DB) UpdateK8sStack(ctx context.Context, agentID, name, namespace, content, envContent string, expectedVersion int64, source, operatorID, note string) (K8sStackRecord, error) {
 	if strings.TrimSpace(namespace) == "" {
 		namespace = "default"
 	}
@@ -144,9 +147,9 @@ func (d *DB) UpdateK8sStack(ctx context.Context, agentID, name, namespace, conte
 	nextVer := expectedVersion + 1
 	const updateQ = `
 UPDATE k8s_stacks
-SET namespace = ?, content = ?, version = ?, active_revision = ?, updated_at = ?
+SET namespace = ?, content = ?, env_content = ?, version = ?, active_revision = ?, updated_at = ?
 WHERE agent_id = ? AND name = ? AND version = ?`
-	res, err := d.gdb.Exec(ctx, updateQ, namespace, content, nextVer, nextVer, now, agentID, name, expectedVersion)
+	res, err := d.gdb.Exec(ctx, updateQ, namespace, content, envContent, nextVer, nextVer, now, agentID, name, expectedVersion)
 	if err != nil {
 		return K8sStackRecord{}, gerror.Wrap(err, "更新 K8s 编排失败")
 	}
@@ -162,7 +165,7 @@ WHERE agent_id = ? AND name = ? AND version = ?`
 	}
 	_ = d.RecordK8sStackRevision(ctx, K8sStackRevision{
 		AgentID: agentID, StackName: name, Version: nextVer,
-		Namespace: namespace, Content: content, Source: source,
+		Namespace: namespace, Content: content, EnvContent: envContent, Source: source,
 		OperatorID: operatorID, Note: note, CreatedAt: now,
 	}, DefaultMaxStackRevisions)
 	return d.GetK8sStack(ctx, agentID, name)
@@ -203,12 +206,12 @@ func (d *DB) RecordK8sStackRevision(ctx context.Context, rev K8sStackRevision, m
 	}
 	const insertQ = `
 INSERT INTO k8s_stack_revisions
-    (id, agent_id, stack_name, version, namespace, content, source, operator_id, note, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    (id, agent_id, stack_name, version, namespace, content, env_content, source, operator_id, note, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (agent_id, stack_name, version) DO NOTHING`
 	if _, err := d.gdb.Exec(ctx, insertQ,
 		rev.ID, rev.AgentID, rev.StackName, rev.Version, rev.Namespace,
-		rev.Content, rev.Source, rev.OperatorID, rev.Note, rev.CreatedAt,
+		rev.Content, rev.EnvContent, rev.Source, rev.OperatorID, rev.Note, rev.CreatedAt,
 	); err != nil {
 		return gerror.Wrap(err, "写入 K8s 编排历史版本失败")
 	}
@@ -233,7 +236,7 @@ func (d *DB) ListK8sStackRevisions(ctx context.Context, agentID, stackName strin
 		limit = DefaultMaxStackRevisions
 	}
 	const q = `
-SELECT id, agent_id, stack_name, version, namespace, content, source, operator_id, note, created_at
+SELECT id, agent_id, stack_name, version, namespace, content, env_content, source, operator_id, note, created_at
 FROM k8s_stack_revisions
 WHERE agent_id = ? AND stack_name = ?
 ORDER BY version DESC
@@ -251,6 +254,7 @@ LIMIT ?`
 			Version:    r["version"].Int64(),
 			Namespace:  r["namespace"].String(),
 			Content:    r["content"].String(),
+			EnvContent: r["env_content"].String(),
 			Source:     r["source"].String(),
 			OperatorID: r["operator_id"].String(),
 			Note:       r["note"].String(),
@@ -263,7 +267,7 @@ LIMIT ?`
 // GetK8sStackRevision 获取指定版本号的历史快照。
 func (d *DB) GetK8sStackRevision(ctx context.Context, agentID, stackName string, version int64) (K8sStackRevision, error) {
 	const q = `
-SELECT id, agent_id, stack_name, version, namespace, content, source, operator_id, note, created_at
+SELECT id, agent_id, stack_name, version, namespace, content, env_content, source, operator_id, note, created_at
 FROM k8s_stack_revisions
 WHERE agent_id = ? AND stack_name = ? AND version = ?`
 	r, err := d.gdb.GetOne(ctx, q, agentID, stackName, version)
@@ -283,6 +287,7 @@ WHERE agent_id = ? AND stack_name = ? AND version = ?`
 		Version:    r["version"].Int64(),
 		Namespace:  r["namespace"].String(),
 		Content:    r["content"].String(),
+		EnvContent: r["env_content"].String(),
 		Source:     r["source"].String(),
 		OperatorID: r["operator_id"].String(),
 		Note:       r["note"].String(),

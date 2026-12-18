@@ -118,6 +118,13 @@ const agentChildRoutes: RouteRecordRaw[] = [
     meta: { title: '应用编排' }
   },
   {
+    path: 'k8s/stacks/new',
+    name: 'agent-k8s-stack-create',
+    component: () => import('@/views/k8s/K8sStackCreateView.vue'),
+    props: true,
+    meta: { title: '新建应用编排', breadcrumbParent: 'agent-k8s-stacks' }
+  },
+  {
     path: 'k8s/stacks/:name',
     name: 'agent-k8s-stack-detail',
     component: () => import('@/views/k8s/K8sStackDetailView.vue'),

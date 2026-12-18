@@ -130,6 +130,11 @@ func (e *Engine) evaluate(ctx context.Context, c Config, agent, container, kind 
 	return nil
 }
 func enabledChannels(c Config) []string {
+	if len(c.ChannelIDs) > 0 {
+		out := make([]string, len(c.ChannelIDs))
+		copy(out, c.ChannelIDs)
+		return out
+	}
 	var out []string
 	if c.DingTalkEnabled {
 		out = append(out, "dingtalk")

@@ -86,6 +86,7 @@ func (s *Service) load(ctx context.Context) (store.MonitorConfig, storedConfig, 
 	return row, data, secrets, err
 }
 func configView(version int64, data storedConfig, secrets credentials) ConfigView {
+	ensureChannelsMigrated(&data, &secrets)
 	email := data.Email
 	email.HasPassword = secrets.EmailPassword != ""
 	return ConfigView{
@@ -98,6 +99,7 @@ func configView(version int64, data storedConfig, secrets credentials) ConfigVie
 			Feishu:   DingTalkView{HasWebhook: secrets.Feishu.Webhook != "", HasSecret: secrets.Feishu.Secret != ""},
 			Webhook:  DingTalkView{HasWebhook: secrets.Webhook.URL != "", HasSecret: secrets.Webhook.Secret != ""},
 		},
+		ChannelItems: buildChannelItemViews(data.ChannelItems, secrets),
 	}
 }
 
@@ -129,8 +131,20 @@ func (s *Service) Get(ctx context.Context) (ConfigView, error) {
 	return configView(row.Version, data, secrets), nil
 }
 func (s *Service) Config(ctx context.Context) (Config, error) {
-	_, data, _, err := s.load(ctx)
-	return data.Config, err
+	_, data, secrets, err := s.load(ctx)
+	if err != nil {
+		return data.Config, err
+	}
+	ensureChannelsMigrated(&data, &secrets)
+	ids := make([]string, 0, len(data.ChannelItems))
+	for _, it := range data.ChannelItems {
+		if it.Enabled {
+			ids = append(ids, it.ID)
+		}
+	}
+	cfg := data.Config
+	cfg.ChannelIDs = ids
+	return cfg, nil
 }
 func emailConfig(view EmailView, password string) notify.EmailConfig {
 	return notify.EmailConfig{Host: view.Host, Port: view.Port, TLSMode: view.TLSMode, Username: view.Username, Password: password, From: view.From, To: view.To}
@@ -163,7 +177,16 @@ func (s *Service) Update(ctx context.Context, input Update) (ConfigView, error) 
 	if e.Password != "" {
 		secrets.EmailPassword = e.Password
 	}
-	data := storedConfig{Config: input.Config, Email: EmailView{Host: e.Host, Port: e.Port, TLSMode: e.TLSMode, Username: e.Username, From: e.From, To: e.To}}
+	data := storedConfig{
+		Config:           input.Config,
+		Email:            EmailView{Host: e.Host, Port: e.Port, TLSMode: e.TLSMode, Username: e.Username, From: e.From, To: e.To},
+		ChannelItems:     previous.ChannelItems,
+		ChannelsMigrated: previous.ChannelsMigrated,
+	}
+	// 新版界面已改由 /api/monitor/channels 独立维护多实例通道，只提交监控规则时保留旧 Email 元数据避免被清空。
+	if previous.ChannelsMigrated && e.Host == "" && e.Port == 0 && e.Username == "" && e.From == "" && len(e.To) == 0 && !e.ClearPassword && e.Password == "" {
+		data.Email = previous.Email
+	}
 	if secrets.DingTalk.Webhook != "" || input.Config.DingTalkEnabled {
 		if err := notify.ValidateChannel(notify.ChannelConfig{Kind: "dingtalk", DingTalk: secrets.DingTalk}); err != nil {
 			return ConfigView{}, err

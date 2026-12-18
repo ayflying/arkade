@@ -87,7 +87,7 @@ test('首样本不显示虚假零速率，过期依据已保存采集间隔且�
 test('API 使用约定路由、PUT 版本及只发送已保存通道的测试请求', async () => {
   const calls = [];
   globalThis.__MONITOR_REQUEST__ = (...args) => { calls.push(args); return Promise.resolve(view); };
-  const request = encode(`export const httpGet=(...args)=>globalThis.__MONITOR_REQUEST__('GET',...args);export const httpPut=(...args)=>globalThis.__MONITOR_REQUEST__('PUT',...args);export const httpPost=(...args)=>globalThis.__MONITOR_REQUEST__('POST',...args);`);
+  const request = encode(`export const httpGet=(...args)=>globalThis.__MONITOR_REQUEST__('GET',...args);export const httpPut=(...args)=>globalThis.__MONITOR_REQUEST__('PUT',...args);export const httpPost=(...args)=>globalThis.__MONITOR_REQUEST__('POST',...args);export const httpPatch=(...args)=>globalThis.__MONITOR_REQUEST__('PATCH',...args);export const httpDelete=(...args)=>globalThis.__MONITOR_REQUEST__('DELETE',...args);`);
   const source = stripTypeScriptTypes(read('../../../api/monitor.ts')).replace("from './request'", `from '${request}'`);
   const api = await import(encode(source));
   await api.getMonitorConfig();
@@ -99,6 +99,15 @@ test('API 使用约定路由、PUT 版本及只发送已保存通道的测试请
   assert.deepEqual(calls.at(-1), ['POST', '/monitor/test', { channel: 'dingtalk' }]);
   await api.testMonitorChannel('email');
   assert.deepEqual(calls.at(-1), ['POST', '/monitor/test', { channel: 'email' }]);
+  await api.createMonitorChannel({ name: '运维群', kind: 'dingtalk', enabled: true, webhook: 'https://oapi.dingtalk.com/robot/send?access_token=1' });
+  assert.equal(calls.at(-1)[0], 'POST');
+  assert.equal(calls.at(-1)[1], '/monitor/channels');
+  await api.toggleMonitorChannel('ch-1', false);
+  assert.deepEqual(calls.at(-1), ['PATCH', '/monitor/channels/ch-1/toggle', { enabled: false }]);
+  await api.deleteMonitorChannel('ch-1');
+  assert.deepEqual(calls.at(-1), ['DELETE', '/monitor/channels/ch-1']);
+  await api.testMonitorChannelById('ch-1');
+  assert.deepEqual(calls.at(-1), ['POST', '/monitor/channels/ch-1/test', {}]);
   await api.getMonitorStatus();
   assert.deepEqual(calls.at(-1), ['GET', '/monitor/status']);
   delete globalThis.__MONITOR_REQUEST__;

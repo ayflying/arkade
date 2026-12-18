@@ -20,6 +20,9 @@ type Config struct {
 	WeComEnabled       bool     `json:"wecom_enabled"`
 	FeishuEnabled      bool     `json:"feishu_enabled"`
 	WebhookEnabled     bool     `json:"webhook_enabled"`
+	// ChannelIDs 由 Service.Config 根据启用的多实例通知通道动态填充，
+	// 供监控引擎逐条独立投递与重试；为空时兼容旧版 5 个单实例布尔开关。
+	ChannelIDs         []string `json:"channel_ids,omitempty"`
 }
 
 func DefaultConfig() Config {

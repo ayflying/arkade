@@ -27,6 +27,7 @@ func toStackView(rec store.K8sStackRecord, withContent bool) api.K8sStackView {
 	}
 	if withContent {
 		v.Content = rec.Content
+		v.EnvContent = rec.EnvContent
 	}
 	return v
 }
@@ -82,11 +83,12 @@ func (c *Controller) CreateStack(ctx context.Context, req *api.CreateStackReq) (
 		return nil, err
 	}
 	var body struct {
-		Name      string `json:"name"`
-		Namespace string `json:"namespace"`
-		Content   string `json:"content"`
-		Apply     bool   `json:"apply"`
-		Note      string `json:"note"`
+		Name       string `json:"name"`
+		Namespace  string `json:"namespace"`
+		Content    string `json:"content"`
+		EnvContent string `json:"env_content"`
+		Apply      bool   `json:"apply"`
+		Note       string `json:"note"`
 	}
 	if err := decodeJSON(ctx, &body); err != nil {
 		return nil, err
@@ -99,16 +101,20 @@ func (c *Controller) CreateStack(ctx context.Context, req *api.CreateStackReq) (
 	if content == "" || len(content) > 1<<20 {
 		return nil, controller.Failure("bad_request", "YAML 内容不能为空且不能超过 1 MiB")
 	}
+	if len(body.EnvContent) > 1<<20 {
+		return nil, controller.Failure("bad_request", ".env 内容不能超过 1 MiB")
+	}
 	ns := strings.TrimSpace(body.Namespace)
 	if ns == "" {
 		ns = "default"
 	}
 	uid, _ := c.currentUserID(ctx)
 	rec, err := c.deps.DB.CreateK8sStack(ctx, store.K8sStackRecord{
-		AgentID:   req.AgentID,
-		Name:      name,
-		Namespace: ns,
-		Content:   body.Content,
+		AgentID:    req.AgentID,
+		Name:       name,
+		Namespace:  ns,
+		Content:    body.Content,
+		EnvContent: body.EnvContent,
 	}, uid, strings.TrimSpace(body.Note))
 	if err != nil {
 		return nil, mapStackStoreErr(err)
@@ -129,11 +135,12 @@ func (c *Controller) UpdateStack(ctx context.Context, req *api.UpdateStackReq) (
 		return nil, err
 	}
 	var body struct {
-		Namespace string `json:"namespace"`
-		Content   string `json:"content"`
-		Version   int64  `json:"version"`
-		Apply     bool   `json:"apply"`
-		Note      string `json:"note"`
+		Namespace  string `json:"namespace"`
+		Content    string `json:"content"`
+		EnvContent string `json:"env_content"`
+		Version    int64  `json:"version"`
+		Apply      bool   `json:"apply"`
+		Note       string `json:"note"`
 	}
 	if err := decodeJSON(ctx, &body); err != nil {
 		return nil, err
@@ -143,11 +150,14 @@ func (c *Controller) UpdateStack(ctx context.Context, req *api.UpdateStackReq) (
 	if name == "" || content == "" || len(content) > 1<<20 {
 		return nil, controller.Failure("bad_request", "编排名称与 YAML 内容不能为空且不超过 1 MiB")
 	}
+	if len(body.EnvContent) > 1<<20 {
+		return nil, controller.Failure("bad_request", ".env 内容不能超过 1 MiB")
+	}
 	if body.Version <= 0 {
 		return nil, controller.Failure("bad_request", "必须提供当前 version 进行乐观锁校验")
 	}
 	uid, _ := c.currentUserID(ctx)
-	rec, err := c.deps.DB.UpdateK8sStack(ctx, req.AgentID, name, body.Namespace, body.Content, body.Version, "update", uid, strings.TrimSpace(body.Note))
+	rec, err := c.deps.DB.UpdateK8sStack(ctx, req.AgentID, name, body.Namespace, body.Content, body.EnvContent, body.Version, "update", uid, strings.TrimSpace(body.Note))
 	if err != nil {
 		return nil, mapStackStoreErr(err)
 	}
@@ -193,6 +203,7 @@ func (c *Controller) ListStackRevisions(ctx context.Context, req *api.ListStackR
 			Version:    r.Version,
 			Namespace:  r.Namespace,
 			Content:    r.Content,
+			EnvContent: r.EnvContent,
 			Source:     r.Source,
 			OperatorID: r.OperatorID,
 			Note:       r.Note,
@@ -226,7 +237,7 @@ func (c *Controller) RollbackStack(ctx context.Context, req *api.RollbackStackRe
 		return nil, mapStackStoreErr(err)
 	}
 	uid, _ := c.currentUserID(ctx)
-	updated, err := c.deps.DB.UpdateK8sStack(ctx, req.AgentID, name, target.Namespace, target.Content, cur.Version, "rollback", uid, "回滚到历史版本")
+	updated, err := c.deps.DB.UpdateK8sStack(ctx, req.AgentID, name, target.Namespace, target.Content, target.EnvContent, cur.Version, "rollback", uid, "回滚到历史版本")
 	if err != nil {
 		return nil, mapStackStoreErr(err)
 	}
@@ -269,10 +280,15 @@ func (c *Controller) DeleteStack(ctx context.Context, req *api.DeleteStackReq) (
 }
 
 func (c *Controller) applyStackRecord(ctx context.Context, rec store.K8sStackRecord) ([]envelope.K8sAppliedResource, error) {
+	rendered, rerr := renderK8sTemplate(rec.Content, rec.EnvContent)
+	if rerr != nil {
+		_ = c.deps.DB.RecordK8sStackApplyStatus(ctx, rec.AgentID, rec.Name, "failed", rerr.Error())
+		return nil, controller.Failure("bad_request", rerr.Error())
+	}
 	res, cerr := c.deps.Ops.K8sApply(ctx, rec.AgentID, envelope.K8sApplyPayload{
 		StackName: rec.Name,
 		Namespace: rec.Namespace,
-		Content:   rec.Content,
+		Content:   rendered,
 	})
 	if cerr != nil {
 		_ = c.deps.DB.RecordK8sStackApplyStatus(ctx, rec.AgentID, rec.Name, "failed", cerr.Error())

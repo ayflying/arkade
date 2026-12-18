@@ -55,14 +55,19 @@ test('全部 K8s 页面与组件 SFC 编译通过且 Naive UI import 完整', ()
   const targets = [
     'components/k8s/K8sPodLogDrawer.vue',
     'components/k8s/K8sPodTerminalDrawer.vue',
+    'components/k8s/K8sStackRevisionsDrawer.vue',
     'views/k8s/K8sWorkloadsView.vue',
     'views/k8s/K8sPodsView.vue',
     'views/k8s/K8sNodesView.vue',
     'views/k8s/K8sNetworkView.vue',
     'views/k8s/K8sStorageView.vue',
     'views/k8s/K8sStacksView.vue',
+    'views/k8s/K8sStackCreateView.vue',
     'views/k8s/K8sStackDetailView.vue',
-    'components/agent/EnrollmentTokenModal.vue'
+    'components/agent/EnrollmentTokenModal.vue',
+    'components/admin/monitor/MonitorChannels.vue',
+    'components/admin/monitor/MonitorChannelModal.vue',
+    'components/admin/monitor/MonitorSettings.vue'
   ]
   const toPascal = (tag) =>
     tag

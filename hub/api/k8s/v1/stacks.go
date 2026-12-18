@@ -11,6 +11,7 @@ type K8sStackView struct {
 	Name           string `json:"name"`
 	Namespace      string `json:"namespace"`
 	Content        string `json:"content,omitempty"`
+	EnvContent     string `json:"env_content,omitempty"`
 	Version        int64  `json:"version"`
 	ActiveRevision int64  `json:"active_revision"`
 	LastStatus     string `json:"last_status"`
@@ -26,6 +27,7 @@ type K8sStackRevisionView struct {
 	Version    int64  `json:"version"`
 	Namespace  string `json:"namespace"`
 	Content    string `json:"content"`
+	EnvContent string `json:"env_content,omitempty"`
 	Source     string `json:"source"`
 	OperatorID string `json:"operator_id,omitempty"`
 	Note       string `json:"note,omitempty"`
@@ -54,13 +56,14 @@ type StackDetailRes struct {
 }
 
 type CreateStackReq struct {
-	g.Meta    `path:"/api/agents/{agentID}/k8s/stacks" method:"post" tags:"K8sStacks"`
-	AgentID   string `json:"-" in:"path"`
-	Name      string `json:"name"`
-	Namespace string `json:"namespace,omitempty"`
-	Content   string `json:"content"`
-	Apply     bool   `json:"apply,omitempty"`
-	Note      string `json:"note,omitempty"`
+	g.Meta     `path:"/api/agents/{agentID}/k8s/stacks" method:"post" tags:"K8sStacks"`
+	AgentID    string `json:"-" in:"path"`
+	Name       string `json:"name"`
+	Namespace  string `json:"namespace,omitempty"`
+	Content    string `json:"content"`
+	EnvContent string `json:"env_content,omitempty"`
+	Apply      bool   `json:"apply,omitempty"`
+	Note       string `json:"note,omitempty"`
 }
 type StackMutationRes struct {
 	Stack   K8sStackView                  `json:"stack"`
@@ -68,14 +71,15 @@ type StackMutationRes struct {
 }
 
 type UpdateStackReq struct {
-	g.Meta    `path:"/api/agents/{agentID}/k8s/stacks/{name}" method:"put" tags:"K8sStacks"`
-	AgentID   string `json:"-" in:"path"`
-	Name      string `json:"-" in:"path"`
-	Namespace string `json:"namespace,omitempty"`
-	Content   string `json:"content"`
-	Version   int64  `json:"version"`
-	Apply     bool   `json:"apply,omitempty"`
-	Note      string `json:"note,omitempty"`
+	g.Meta     `path:"/api/agents/{agentID}/k8s/stacks/{name}" method:"put" tags:"K8sStacks"`
+	AgentID    string `json:"-" in:"path"`
+	Name       string `json:"-" in:"path"`
+	Namespace  string `json:"namespace,omitempty"`
+	Content    string `json:"content"`
+	EnvContent string `json:"env_content,omitempty"`
+	Version    int64  `json:"version"`
+	Apply      bool   `json:"apply,omitempty"`
+	Note       string `json:"note,omitempty"`
 }
 
 type ApplyStackReq struct {

@@ -1,4 +1,4 @@
-import { httpGet, httpPost, httpPut } from './request';
+import { httpDelete, httpGet, httpPatch, httpPost, httpPut } from './request';
 
 export interface Config {
   enabled: boolean;
@@ -38,6 +38,37 @@ export interface EmailView {
   to: string[];
   has_password: boolean;
 }
+export interface ChannelItemView {
+  id: string;
+  name: string;
+  kind: Channel;
+  enabled: boolean;
+  has_webhook?: boolean;
+  has_secret?: boolean;
+  email?: EmailView;
+}
+export interface ChannelItemInput {
+  name: string;
+  kind: Channel;
+  enabled: boolean;
+  webhook?: string;
+  secret?: string;
+  clear_webhook?: boolean;
+  clear_secret?: boolean;
+  host?: string;
+  port?: number;
+  tls_mode?: 'starttls' | 'tls';
+  username?: string;
+  from?: string;
+  to?: string[];
+  password?: string;
+  clear_password?: boolean;
+}
+export interface ChannelMutationRes {
+  version: number;
+  channel?: ChannelItemView;
+  channel_items: ChannelItemView[];
+}
 export interface ConfigView {
   version: number;
   config: Config;
@@ -48,6 +79,7 @@ export interface ConfigView {
     feishu?: WebhookChannelView;
     webhook?: WebhookChannelView;
   };
+  channel_items?: ChannelItemView[];
 }
 export interface ConfigInput {
   version: number;
@@ -110,3 +142,12 @@ export const getMonitorConfig = () => httpGet<ConfigView>('/monitor/config');
 export const saveMonitorConfig = (body: ConfigInput) => httpPut<ConfigView>('/monitor/config', body);
 export const testMonitorChannel = (channel: Channel) => httpPost<unknown>('/monitor/test', { channel });
 export const getMonitorStatus = () => httpGet<MonitorStatus>('/monitor/status');
+export const createMonitorChannel = (body: ChannelItemInput) => httpPost<ChannelMutationRes>('/monitor/channels', body);
+export const updateMonitorChannel = (id: string, body: ChannelItemInput) =>
+  httpPut<ChannelMutationRes>(`/monitor/channels/${encodeURIComponent(id)}`, body);
+export const toggleMonitorChannel = (id: string, enabled: boolean) =>
+  httpPatch<ChannelMutationRes>(`/monitor/channels/${encodeURIComponent(id)}/toggle`, { enabled });
+export const deleteMonitorChannel = (id: string) =>
+  httpDelete<ChannelMutationRes>(`/monitor/channels/${encodeURIComponent(id)}`);
+export const testMonitorChannelById = (id: string) =>
+  httpPost<{ ok: boolean }>(`/monitor/channels/${encodeURIComponent(id)}/test`, {});

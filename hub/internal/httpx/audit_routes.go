@@ -261,8 +261,12 @@ var auditRoutes = map[string]auditRoute{
 	// 配置里含告警接收人与第三方渠道密钥，**正文绝不进审计**：
 	// 中间件只写路由与结果，detail 也不填请求体。
 	// 这两条曾经漏登记，导致改了告警配置在审计里只留下 unknown.PUT/POST。
-	"/api/monitor/config": {Action: audit.ActionMonitorUpdate},
-	"/api/monitor/test":   {Action: audit.ActionMonitorTest},
+	"/api/monitor/config":                      {Action: audit.ActionMonitorUpdate},
+	"/api/monitor/test":                        {Action: audit.ActionMonitorTest},
+	"/api/monitor/channels":                    {Action: audit.ActionMonitorUpdate},
+	"/api/monitor/channels/{channelID}":        {Action: audit.ActionMonitorUpdate},
+	"/api/monitor/channels/{channelID}/toggle": {Action: audit.ActionMonitorUpdate},
+	"/api/monitor/channels/{channelID}/test":   {Action: audit.ActionMonitorTest},
 
 	// ---- 可观测性（OTLP/HTTP）上报配置 ----
 	// 请求体里的 Authorization 鉴权头绝不进入审计，只记录配置变更动作。
