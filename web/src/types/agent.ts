@@ -228,6 +228,14 @@ export type SelfUpdateAgentResponse = {
   current_image: string
   /** 执行重建的一次性容器名（排查用） */
   helper_container_name: string
+  /** 阻断本次更新的既有助手容器名（仅在被旧助手阻断时返回） */
+  active_helper_name?: string
+  /** 既有助手状态（running / created 等） */
+  active_helper_state?: string
+  /** 既有助手已持续的秒数 */
+  active_helper_age_seconds?: number
+  /** 是否可通过强制清理旧助手后立即重试 */
+  can_force_retry?: boolean
   /** 后端写好的中文说明，直接展示，不要在前端重拼 */
   message: string
 }

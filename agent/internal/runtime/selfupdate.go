@@ -65,6 +65,15 @@ const (
 
 	// selfUpdateRemoveTimeout 是删除残留容器时的独立超时。
 	selfUpdateRemoveTimeout = 15 * time.Second
+
+	// selfUpdateCreatedStaleWindow 是未启动（created）自更新助手的自动回收窗口。
+	//
+	// 正常创建→写入归档→启动在同一把进程锁内几秒内完成；停留在 created 超过 1 分钟
+	// 说明上次启动前已异常中断，容器永远不会自己启动，必须自动回收以免把重试锁死。
+	selfUpdateCreatedStaleWindow = 1 * time.Minute
+
+	// selfUpdateExitedStaleWindow 是已结束（exited/dead）诊断容器的保留窗口。
+	selfUpdateExitedStaleWindow = 24 * time.Hour
 )
 
 // ErrSelfUpdateUnsupported 表示当前部署方式不支持自更新。
@@ -74,8 +83,14 @@ var ErrSelfUpdateUnsupported = errors.New("当前部署方式不支持自更新"
 //
 // 与 SourceBlockerError 同一套约定：Reason 是我方固定中文文案，
 // 绝不把宿主路径拼进去。前端按它展示"为什么不能点"。
+// 若阻断原因是存在旧的未结束自更新助手，则附带该助手的状态与持续时间，
+// 以便前端向管理员提供「清理旧助手并重试」入口。
 type SelfUpdateBlocker struct {
-	Reason string
+	Reason                 string
+	ActiveHelperName       string
+	ActiveHelperState      string
+	ActiveHelperAgeSeconds int64
+	CanForceRetry          bool
 }
 
 func (e *SelfUpdateBlocker) Error() string { return e.Reason }
@@ -112,7 +127,9 @@ type DetachedComposeUp struct {
 	Name string
 	// RequestID 写入标签，便于重启后对账。
 	RequestID string
-	Managed   *envelope.SelfUpdateManagedConfig
+	// Force 为 true 时，允许在创建新助手前强制清理旧的未结束自更新助手容器。
+	Force   bool
+	Managed *envelope.SelfUpdateManagedConfig
 }
 
 // SelfUpdateRuntime 是可选能力：更新自己所在容器的镜像。
@@ -432,7 +449,7 @@ func (e *engine) RunDetachedComposeUp(ctx context.Context, req DetachedComposeUp
 	if err := validateManagedSelfUpdate(req); err != nil {
 		return "", err
 	}
-	if id, err := e.checkSelfUpdateHelpers(ctx, req.Name); err != nil || id != "" {
+	if id, err := e.checkSelfUpdateHelpers(ctx, req.Name, req.Force); err != nil || id != "" {
 		return id, err
 	}
 	body := helperContainerConfig{
@@ -554,9 +571,12 @@ func composeUpArgs(req DetachedComposeUp) []string {
 	return append(args, "up", "-d", "--no-deps", "--pull", "always", req.Service)
 }
 
-// checkSelfUpdateHelpers 先阻断尚未完成的助手，再回收过期诊断容器。
-// 不强制删除容器：从列表读取后它仍可能改变状态。
-func (e *engine) checkSelfUpdateHelpers(ctx context.Context, name string) (string, error) {
+// checkSelfUpdateHelpers 处理历史自更新助手容器：
+//   - 已结束（exited/dead）：超过 24 小时顺手回收，永不阻断新更新；
+//   - 未启动（created）：超过 1 分钟即判定为异常残留并自动非强制删除，不再锁死 24 小时；
+//   - 运行中或刚创建的助手：默认阻断并返回具体状态/时长与可强制重试标记；
+//     当管理员显式传入 force=true 时，仅强制删除带 selfUpdateLabel 标签的助手容器后放行。
+func (e *engine) checkSelfUpdateHelpers(ctx context.Context, name string, force bool) (string, error) {
 	filters, _ := json.Marshal(map[string][]string{"label": {selfUpdateLabel}})
 	var list []struct {
 		ID      string
@@ -569,26 +589,77 @@ func (e *engine) checkSelfUpdateHelpers(ctx context.Context, name string) (strin
 		return "", fmt.Errorf("确认是否有正在执行的自更新失败: %w", err)
 	}
 	for _, c := range list {
-		// 进程异常终止可能遗留未启动的快照。超过窗口才回收，
-		// 且不加 force，以免把已经开始工作的助手杀掉。
-		stale := c.ID != "" && c.Created > 0 && time.Since(time.Unix(c.Created, 0)) > 24*time.Hour
-		if stale && c.State == "created" && e.client.delete(ctx, pathContainerPrefix+url.PathEscape(c.ID)+"?v=1") == nil {
-			continue
-		}
-		for _, n := range c.Names {
-			// created 可能是未完成上传或异常退出的残留，不能报已受理。
-			if strings.TrimPrefix(n, "/") == name && c.State != "created" {
-				return c.ID, nil
+		var age time.Duration
+		if c.Created > 0 {
+			age = time.Since(time.Unix(c.Created, 0))
+			if age < 0 {
+				age = 0
 			}
 		}
-		if c.State != "exited" && c.State != "dead" {
-			return "", selfUpdateBlocked("已有自更新助手尚未结束，请检查后再试")
+		helperName := firstSelfUpdateHelperName(c.Names)
+
+		if c.State == "exited" || c.State == "dead" {
+			if c.ID != "" && age > selfUpdateExitedStaleWindow {
+				_ = e.client.delete(ctx, pathContainerPrefix+url.PathEscape(c.ID)+"?v=1")
+			}
+			continue
 		}
-		if stale {
-			_ = e.client.delete(ctx, pathContainerPrefix+url.PathEscape(c.ID)+"?v=1")
+
+		// 未启动（created）的残留容器永远不会自行开始：超过 1 分钟自动非强制删除；
+		// 若刚好在检查间隙启动了，Docker 会拒绝非强制删除，随后按运行中分支处理。
+		if c.State == "created" && c.ID != "" && (force || age > selfUpdateCreatedStaleWindow) {
+			if e.client.delete(ctx, pathContainerPrefix+url.PathEscape(c.ID)+"?v=1") == nil {
+				continue
+			}
+		}
+
+		if !force && c.State != "created" && helperName == name {
+			return c.ID, nil
+		}
+
+		if force && c.ID != "" {
+			if err := e.client.delete(ctx, pathContainerPrefix+url.PathEscape(c.ID)+"?v=1&force=1"); err != nil {
+				return "", fmt.Errorf("清理旧自更新助手容器失败: %w", err)
+			}
+			continue
+		}
+
+		ageSec := int64(age / time.Second)
+		return "", &SelfUpdateBlocker{
+			Reason:                 formatActiveSelfUpdateHelperReason(c.State, age),
+			ActiveHelperName:       helperName,
+			ActiveHelperState:      c.State,
+			ActiveHelperAgeSeconds: ageSec,
+			CanForceRetry:          true,
 		}
 	}
 	return "", nil
+}
+
+func firstSelfUpdateHelperName(names []string) string {
+	for _, n := range names {
+		trimmed := strings.TrimPrefix(strings.TrimSpace(n), "/")
+		if trimmed != "" {
+			return trimmed
+		}
+	}
+	return ""
+}
+
+func formatActiveSelfUpdateHelperReason(state string, age time.Duration) string {
+	stateLabel := "运行中"
+	if state == "created" {
+		stateLabel = "未启动"
+	}
+	if age >= time.Minute {
+		mins := int(age / time.Minute)
+		return fmt.Sprintf("已有自更新助手尚未结束（%s，已持续 %d 分钟），如确认已卡住可清理旧助手并重试", stateLabel, mins)
+	}
+	if age >= time.Second {
+		secs := int(age / time.Second)
+		return fmt.Sprintf("已有自更新助手尚未结束（%s，已持续 %d 秒），请稍候或选择清理旧助手并重试", stateLabel, secs)
+	}
+	return "已有自更新助手尚未结束，请检查后再试"
 }
 
 // SelfUpdateHelperName 保留 runtime 调用方的旧入口，协议层共享算法。

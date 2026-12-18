@@ -50,7 +50,7 @@ func (c *Controller) SelfUpdate(ctx context.Context, req *api.SelfUpdateReq) (*a
 	}
 
 	requestID := newSelfUpdateRequestID()
-	payload := envelope.SelfUpdatePayload{RequestID: requestID}
+	payload := envelope.SelfUpdatePayload{RequestID: requestID, Force: req.Force}
 	if c.d.Registry.IsLocal(req.AgentID) {
 		// 先让本机执行器确认自身项目；不能相信浏览器提供的项目名，
 		// 也不把 Hub 保存的 .env 发给任何远程 Agent。
@@ -73,17 +73,25 @@ func (c *Controller) SelfUpdate(ctx context.Context, req *api.SelfUpdateReq) (*a
 	}
 
 	res := &api.SelfUpdateRes{
-		Accepted:            out.Accepted,
-		Blockers:            out.Blockers,
-		RequestID:           requestID,
-		CurrentImage:        out.CurrentImage,
-		HelperContainerName: out.HelperContainerName,
-		Message:             out.Message,
+		Accepted:               out.Accepted,
+		Blockers:               out.Blockers,
+		RequestID:              requestID,
+		CurrentImage:           out.CurrentImage,
+		HelperContainerName:    out.HelperContainerName,
+		ActiveHelperName:       out.ActiveHelperName,
+		ActiveHelperState:      out.ActiveHelperState,
+		ActiveHelperAgeSeconds: out.ActiveHelperAgeSeconds,
+		CanForceRetry:          out.CanForceRetry,
+		Message:                out.Message,
 	}
 	if len(out.Blockers) > 0 {
 		// 有阻塞原因时不要给出"已提交"的假象。
 		res.Accepted = false
-		res.Message = "当前部署方式不支持自更新"
+		if out.CanForceRetry {
+			res.Message = out.Blockers[0]
+		} else {
+			res.Message = "当前部署方式不支持自更新"
+		}
 	}
 	if v, verr := c.viewByID(ctx, req.AgentID); verr == nil {
 		res.Agent = v

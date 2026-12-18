@@ -29,6 +29,9 @@ type SelfUpdatePayload struct {
 	// Probe 只探测真实容器归属，不创建或清理助手。探测不发送 RequestID，
 	// 让不识别 Probe 的老执行面也因缺少幂等键而拒绝执行。
 	Probe bool `json:"probe,omitempty"`
+	// Force 表示管理员明确要求清理已卡住或未启动的旧自更新助手容器后重新开始更新。
+	// 仅清理带 io.arkade.role.selfupdate 标签的临时助手，绝不影响业务容器或目标服务容器。
+	Force bool `json:"force,omitempty"`
 	// Managed 仅由 Hub 在核验同名项目的已同步配置后填入，不是公共 API 输入。
 	Managed *SelfUpdateManagedConfig `json:"managed,omitempty"`
 }
@@ -95,6 +98,13 @@ type SelfUpdateResult struct {
 	// Probe 的成功结果只有项目身份，Accepted=false；非探测请求只有
 	// Accepted=true 才表示助手已启动或复用，最终结果需查询助手状态。
 	Accepted bool `json:"accepted"`
+
+	// ActiveHelperName / ActiveHelperState / ActiveHelperAgeSeconds / CanForceRetry
+	// 在被既有自更新助手阻断时返回，方便前端展示当前卡住状态并提供「清理旧助手并重试」入口。
+	ActiveHelperName       string `json:"active_helper_name,omitempty"`
+	ActiveHelperState      string `json:"active_helper_state,omitempty"`
+	ActiveHelperAgeSeconds int64  `json:"active_helper_age_seconds,omitempty"`
+	CanForceRetry          bool   `json:"can_force_retry,omitempty"`
 
 	// Message 给用户看的中文说明（例如"镜像未变化，无需更新"）。
 	Message string `json:"message,omitempty"`

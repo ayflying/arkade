@@ -127,7 +127,14 @@ export function formatBatchSelfUpdateConfirm(
 export type BatchSubmitOutcome =
   | { kind: 'accepted'; requestId?: string }
   | { kind: 'unconfirmed' }
-  | { kind: 'failed'; message: string }
+  | {
+      kind: 'failed'
+      message: string
+      canForceRetry?: boolean
+      activeHelperName?: string
+      activeHelperState?: string
+      activeHelperAgeSeconds?: number
+    }
   | { kind: 'cancelled' }
 
 export type BatchWatchOutcome =

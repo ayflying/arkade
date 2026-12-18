@@ -4,11 +4,14 @@ import (
 	"context"
 	"regexp"
 	"strings"
+	"time"
 
 	api "arkade/hub/api/agents/v1"
 	"arkade/hub/internal/agentlink"
 	"arkade/protocol/envelope"
 )
+
+const selfUpdateStatusCreatedTimeout = 1 * time.Minute
 
 var selfUpdateRequestPattern = regexp.MustCompile(`^(?:[0-9a-f]{32}|t[0-9]{1,20})$`)
 
@@ -36,6 +39,13 @@ func (c *Controller) SelfUpdateStatus(ctx context.Context, req *api.SelfUpdateSt
 		// 旧助手日志也可能含敏感信息；仅用于分类，不转发原始日志。
 		logs, _ := ops.Logs(ctx, req.AgentID, out.ID, 50)
 		return &api.SelfUpdateStatusRes{State: "failed", Message: selfUpdateFailureMessage(logs.Lines)}, nil
+	case "created":
+		// 正常助手会在几秒内进入 running；超过 1 分钟仍停留在 created 说明启动前已异常失败，
+		// 应明确报 failed 让前端停止空等，而不是一直返回 pending。
+		if createdAt, err := time.Parse(time.RFC3339Nano, out.Created); err == nil && time.Since(createdAt) > selfUpdateStatusCreatedTimeout {
+			return &api.SelfUpdateStatusRes{State: "failed", Message: "更新助手未能启动（长期停留在未启动状态），请重新点击更新"}, nil
+		}
+		return &api.SelfUpdateStatusRes{State: "pending"}, nil
 	default:
 		return &api.SelfUpdateStatusRes{State: "pending"}, nil
 	}
@@ -52,6 +62,16 @@ func selfUpdateFailureMessage(lines []string) string {
 		return "Docker Compose 未能用纳管配置完成镜像拉取或容器重建"
 	case strings.Contains(logs, "manifest unknown"), strings.Contains(logs, "pull access denied"):
 		return "更新助手无法拉取声明的镜像，请检查仓库权限和镜像是否发布"
+	case strings.Contains(logs, "connection reset by peer"),
+		strings.Contains(logs, "i/o timeout"),
+		strings.Contains(logs, "tls handshake timeout"),
+		strings.Contains(logs, "unexpected eof"),
+		strings.Contains(logs, "context deadline exceeded"),
+		strings.Contains(logs, "client.timeout"),
+		strings.Contains(logs, "failed to copy"),
+		strings.Contains(logs, "no such host"),
+		strings.Contains(logs, "temporary failure in name resolution"):
+		return "镜像拉取因网络或镜像源连接中断失败，旧容器保持未动，请直接重试或检查 Docker 镜像源"
 	default:
 		return "更新助手异常退出，请在容器列表查看本次更新助手的日志"
 	}

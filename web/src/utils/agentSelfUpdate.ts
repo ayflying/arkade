@@ -25,8 +25,39 @@ interface WatchOptions {
 }
 
 const POLL_INTERVAL_MS = 2_000
-const OBSERVATION_TIMEOUT_MS = 120_000
+// 国内镜像源拉取新层常需 2～4 分钟（如 NAS 或限速镜像），将观察窗口放宽到 5 分钟减少误报。
+const OBSERVATION_TIMEOUT_MS = 300_000
 const READ_TIMEOUT_MS = 8_000
+
+export interface ActiveSelfUpdateHelperInfo {
+  activeHelperName?: string
+  activeHelperState?: string
+  activeHelperAgeSeconds?: number
+}
+
+/**
+ * 格式化「清理旧自更新助手并重试」二次确认弹窗文案。
+ * 写清楚旧助手当前状态、持续时长以及不会影响业务容器，让管理员安心决定是否强制重试。
+ */
+export function formatForceRetrySelfUpdateConfirm(
+  agentName: string,
+  info: ActiveSelfUpdateHelperInfo
+): string {
+  const stateLabel = info.activeHelperState === 'created' ? '未启动（created）' : '运行中（running）'
+  const ageSec = info.activeHelperAgeSeconds ?? 0
+  let durationText = ''
+  if (ageSec >= 60) {
+    durationText = `，已持续约 ${Math.floor(ageSec / 60)} 分钟`
+  } else if (ageSec > 0) {
+    durationText = `，已持续 ${ageSec} 秒`
+  }
+  const helperDesc = info.activeHelperName ? `「${info.activeHelperName}」` : '旧更新助手'
+  return (
+    `服务器「${agentName}」上检测到未结束的更新助手 ${helperDesc}，当前状态：${stateLabel}${durationText}。\n\n` +
+    '如果等待很久仍无进展，通常是镜像拉取卡住或上次启动异常导致的。\n\n' +
+    '点击「清理并重试」将只删除这个临时更新助手容器并立即重新发起更新，不会影响你的业务容器、数据卷与编排配置。'
+  )
+}
 
 /** 等待时也响应取消，切走页面或超时不再发下一次请求。 */
 function pause(ms: number, signal: AbortSignal): Promise<void> {

@@ -37,8 +37,8 @@ func newSelfUpdateHandler(rt runtime.Runtime, allowManaged bool) Handler {
 		}
 		requestID := strings.TrimSpace(p.RequestID)
 		if p.Probe {
-			if requestID != "" || p.Managed != nil {
-				return nil, badRequestf("探测不能携带更新请求 ID 或纳管配置")
+			if requestID != "" || p.Managed != nil || p.Force {
+				return nil, badRequestf("探测不能携带更新请求 ID、强制参数或纳管配置")
 			}
 		} else if requestID == "" {
 			return nil, badRequestf("request_id 不能为空")
@@ -80,6 +80,7 @@ func newSelfUpdateHandler(rt runtime.Runtime, allowManaged bool) Handler {
 			Service:    info.Service,
 			Name:       name,
 			RequestID:  requestID,
+			Force:      p.Force,
 			Managed:    p.Managed,
 		})
 		if err != nil {
@@ -108,7 +109,13 @@ func newSelfUpdateHandler(rt runtime.Runtime, allowManaged bool) Handler {
 func selfUpdateBlockerResult(err error) (any, error) {
 	var blocked *runtime.SelfUpdateBlocker
 	if errors.As(err, &blocked) {
-		return envelope.SelfUpdateResult{Blockers: []string{blocked.Reason}}, nil
+		return envelope.SelfUpdateResult{
+			Blockers:               []string{blocked.Reason},
+			ActiveHelperName:       blocked.ActiveHelperName,
+			ActiveHelperState:      blocked.ActiveHelperState,
+			ActiveHelperAgeSeconds: blocked.ActiveHelperAgeSeconds,
+			CanForceRetry:          blocked.CanForceRetry,
+		}, nil
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
 		return nil, envelope.NewError(envelope.CodeTimeout, "自更新超时")

@@ -5,12 +5,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"path"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"arkade/protocol/envelope"
 )
@@ -151,5 +153,75 @@ func TestSelfContainerInfoAcceptsManagedSentinelForNextUpdate(t *testing.T) {
 	info, err := e.SelfContainerInfo(context.Background())
 	if err != nil || info.WorkingDir != "/data/arkade" || info.Project != "arkade" || info.ConfigFile != selfUpdatePrivateCompose {
 		t.Fatalf("下次探测必须仍能定位相同项目：%+v %v", info, err)
+	}
+}
+
+func TestSelfUpdateAutoReclaimsStaleCreatedHelper(t *testing.T) {
+	staleCreated := time.Now().Add(-2 * time.Minute).Unix()
+	var deletedNoForce bool
+	var createdNew bool
+	e := newTestEngine(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "GET /containers/json":
+			_, _ = fmt.Fprintf(w, `[{"Id":"zombie","State":"created","Created":%d,"Names":["/arkade-selfupdate-zombie"]}]`, staleCreated)
+		case "DELETE /containers/zombie":
+			deletedNoForce = r.URL.Query().Get("v") == "1" && r.URL.Query().Get("force") == ""
+			w.WriteHeader(http.StatusNoContent)
+		case "POST /containers/create":
+			createdNew = true
+			_, _ = w.Write([]byte(`{"Id":"fresh"}`))
+		default:
+			w.WriteHeader(http.StatusNoContent)
+		}
+	})
+	e.endpoint = "unix:///var/run/docker.sock"
+	id, err := e.RunDetachedComposeUp(context.Background(), managedUpdateFixture())
+	if err != nil || id != "fresh" || !deletedNoForce || !createdNew {
+		t.Fatalf("超过 1 分钟的 created 残留助手必须自动非强制回收并放行：id=%q deleted=%v created=%v err=%v", id, deletedNoForce, createdNew, err)
+	}
+}
+
+func TestSelfUpdateActiveHelperReportsRetryAndForceReplaces(t *testing.T) {
+	startedAt := time.Now().Add(-5 * time.Minute).Unix()
+
+	// 1. 默认不带 Force 时阻断并附带可强制重试元数据。
+	e := newTestEngine(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/containers/json" {
+			t.Errorf("未指定 force 时不能删除或创建：%s %s", r.Method, r.URL.Path)
+		}
+		_, _ = fmt.Fprintf(w, `[{"Id":"stuck","State":"running","Created":%d,"Names":["/arkade-selfupdate-stuck"]}]`, startedAt)
+	})
+	e.endpoint = "unix:///var/run/docker.sock"
+	var blocked *SelfUpdateBlocker
+	_, err := e.RunDetachedComposeUp(context.Background(), managedUpdateFixture())
+	if !errors.As(err, &blocked) || !blocked.CanForceRetry || blocked.ActiveHelperName != "arkade-selfupdate-stuck" || blocked.ActiveHelperState != "running" || blocked.ActiveHelperAgeSeconds < 240 {
+		t.Fatalf("运行中助手阻断必须携带状态与可强制重试标记：err=%v blocked=%+v", err, blocked)
+	}
+
+	// 2. 显式带 Force 时强制清理旧助手并启动新助手。
+	var forceDeleted bool
+	var started bool
+	e2 := newTestEngine(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "GET /containers/json":
+			_, _ = fmt.Fprintf(w, `[{"Id":"stuck","State":"running","Created":%d,"Names":["/arkade-selfupdate-stuck"]}]`, startedAt)
+		case "DELETE /containers/stuck":
+			forceDeleted = r.URL.Query().Get("v") == "1" && r.URL.Query().Get("force") == "1"
+			w.WriteHeader(http.StatusNoContent)
+		case "POST /containers/create":
+			_, _ = w.Write([]byte(`{"Id":"retry-id"}`))
+		case "POST /containers/retry-id/start":
+			started = true
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			w.WriteHeader(http.StatusNoContent)
+		}
+	})
+	e2.endpoint = "unix:///var/run/docker.sock"
+	input := managedUpdateFixture()
+	input.Force = true
+	id, err := e2.RunDetachedComposeUp(context.Background(), input)
+	if err != nil || id != "retry-id" || !forceDeleted || !started {
+		t.Fatalf("force=true 必须强制删除旧助手并启动新助手：id=%q deleted=%v started=%v err=%v", id, forceDeleted, started, err)
 	}
 }

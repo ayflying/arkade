@@ -147,8 +147,12 @@ export async function enableAgent(agentId: string): Promise<Agent> {
  * 正常受理后可用 request_id 查询助手状态；如果 Hub 重启导致应答丢失，
  * 只能轮询同一服务器的在线版本，不能据断连认定失败，也不能重发 POST。
  */
-export async function selfUpdateAgent(agentId: string): Promise<SelfUpdateAgentResponse> {
-  const res = await httpPost<SelfUpdateAgentResponse>(`${agentPath(agentId)}/self-update`)
+export async function selfUpdateAgent(
+  agentId: string,
+  options?: { force?: boolean }
+): Promise<SelfUpdateAgentResponse> {
+  const body = options?.force ? { force: true } : undefined
+  const res = await httpPost<SelfUpdateAgentResponse>(`${agentPath(agentId)}/self-update`, body)
   // 兜底：后端异常返回 null 时不让调用方崩在字段读取上
   return (
     res ?? {

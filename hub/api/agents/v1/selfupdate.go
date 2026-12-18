@@ -16,6 +16,8 @@ import "github.com/gogf/gf/v2/frame/g"
 type SelfUpdateReq struct {
 	g.Meta  `path:"/api/agents/{agentID}/self-update" method:"post" tags:"Agents" summary:"更新服务器组件镜像"`
 	AgentID string `json:"-" in:"path"`
+	// Force 为 true 时，允许清理已卡住或未启动的旧自更新助手容器后重新开始更新。
+	Force bool `json:"force,omitempty"`
 }
 
 // SelfUpdateRes 是受理结果，不是执行结果。
@@ -40,6 +42,13 @@ type SelfUpdateRes struct {
 
 	// HelperContainerName 执行重建的一次性容器名（排查时用）。
 	HelperContainerName string `json:"helper_container_name"`
+
+	// ActiveHelperName / ActiveHelperState / ActiveHelperAgeSeconds / CanForceRetry
+	// 在被已有自更新助手阻断时返回，方便前端弹窗提示状态并允许管理员「清理旧助手并重试」。
+	ActiveHelperName       string `json:"active_helper_name,omitempty"`
+	ActiveHelperState      string `json:"active_helper_state,omitempty"`
+	ActiveHelperAgeSeconds int64  `json:"active_helper_age_seconds,omitempty"`
+	CanForceRetry          bool   `json:"can_force_retry,omitempty"`
 
 	// Message 后端写好的中文说明，直接展示，不要在前端重拼。
 	Message string `json:"message"`

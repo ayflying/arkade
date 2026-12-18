@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { isSelfUpdateSubmissionUnconfirmed, watchAgentSelfUpdate } from '../src/utils/agentSelfUpdate.ts'
+import {
+  formatForceRetrySelfUpdateConfirm,
+  isSelfUpdateSubmissionUnconfirmed,
+  watchAgentSelfUpdate
+} from '../src/utils/agentSelfUpdate.ts'
 
 const id = 'agent-local'
 const before = '0.0.32'
@@ -142,5 +146,26 @@ test('页面按后端契约查询指定请求，不从同版推断固定标签',
   assert.match(view, /requestId = res\.request_id/)
   assert.match(view, /loadStatus: \(id, readSignal\) => getAgentSelfUpdateStatus\(agent\.id, id, readSignal\)/)
   assert.match(view, /未确认新版本上线/)
+  assert.match(view, /submitted\.canForceRetry/)
+  assert.match(view, /submitSingleSelfUpdate\(agent, signal, true\)/)
   assert.doesNotMatch(view, /镜像 tag 固定成了|已重新上线，但版本仍然是/)
+})
+
+test('强制重试确认文案展示旧助手状态与时长，并写清不影响业务容器', () => {
+  const runningText = formatForceRetrySelfUpdateConfirm('飞牛', {
+    activeHelperName: 'arkade-selfupdate-abc',
+    activeHelperState: 'running',
+    activeHelperAgeSeconds: 720
+  })
+  assert.match(runningText, /arkade-selfupdate-abc/)
+  assert.match(runningText, /运行中（running）/)
+  assert.match(runningText, /12 分钟/)
+  assert.match(runningText, /不会影响你的业务容器/)
+
+  const createdText = formatForceRetrySelfUpdateConfirm('飞牛', {
+    activeHelperState: 'created',
+    activeHelperAgeSeconds: 35
+  })
+  assert.match(createdText, /未启动（created）/)
+  assert.match(createdText, /35 秒/)
 })

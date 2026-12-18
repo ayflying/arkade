@@ -41,7 +41,11 @@ import {
   type BatchSubmitOutcome,
   type BatchWatchOutcome
 } from '@/utils/agentBatchSelfUpdate'
-import { isSelfUpdateSubmissionUnconfirmed, watchAgentSelfUpdate } from '@/utils/agentSelfUpdate'
+import {
+  formatForceRetrySelfUpdateConfirm,
+  isSelfUpdateSubmissionUnconfirmed,
+  watchAgentSelfUpdate
+} from '@/utils/agentSelfUpdate'
 import { confirmAction } from '@/utils/confirm'
 import { toastError, toastSuccess, toastWarning } from '@/utils/feedback'
 
@@ -334,15 +338,23 @@ function releaseSelfUpdate(agentId: string): void {
 }
 
 /** 向单台服务器提交自更新请求（单行与一键更新共用） */
-async function submitSingleSelfUpdate(agent: Agent, signal: AbortSignal): Promise<BatchSubmitOutcome> {
+async function submitSingleSelfUpdate(
+  agent: Agent,
+  signal: AbortSignal,
+  force = false
+): Promise<BatchSubmitOutcome> {
   let requestId: string | undefined
   try {
-    const res = await selfUpdateAgent(agent.id)
+    const res = await selfUpdateAgent(agent.id, force ? { force: true } : undefined)
     if (signal.aborted) return { kind: 'cancelled' }
     if (!res.accepted) {
       return {
         kind: 'failed',
-        message: res.blockers?.join('；') || res.message || '更新请求未被受理'
+        message: res.blockers?.join('；') || res.message || '更新请求未被受理',
+        canForceRetry: res.can_force_retry,
+        activeHelperName: res.active_helper_name,
+        activeHelperState: res.active_helper_state,
+        activeHelperAgeSeconds: res.active_helper_age_seconds
       }
     }
     requestId = res.request_id || undefined
@@ -410,8 +422,20 @@ async function handleSelfUpdate(agent: Agent): Promise<void> {
   const signal = observer.signal
   const beforeVersion = store.findById(agent.id)?.version || agent.version
   try {
-    const submitted = await submitSingleSelfUpdate(agent, signal)
+    let submitted = await submitSingleSelfUpdate(agent, signal)
     if (submitted.kind === 'cancelled') return
+    if (submitted.kind === 'failed' && submitted.canForceRetry) {
+      const retryConfirmed = await confirmAction({
+        title: `「${name}」已有未结束的更新助手`,
+        content: formatForceRetrySelfUpdateConfirm(name, submitted),
+        positiveText: '清理并重试',
+        negativeText: '先等等',
+        danger: true
+      })
+      if (!retryConfirmed || signal.aborted) return
+      submitted = await submitSingleSelfUpdate(agent, signal, true)
+      if (submitted.kind === 'cancelled') return
+    }
     if (submitted.kind === 'failed') {
       toastError(submitted.message)
       return
@@ -436,7 +460,7 @@ async function handleSelfUpdate(agent: Agent): Promise<void> {
       case 'unconfirmed': {
         const detail = result.helperSucceeded ? '更新助手已执行完毕，但' : ''
         const version = result.lastObservedVersion ? `（最后一次观测到的在线版本：${result.lastObservedVersion}）` : ''
-        toastWarning(`「${name}」${detail}2 分钟内未确认新版本上线${version}，请刷新页面查看。`)
+        toastWarning(`「${name}」${detail}5 分钟内未确认新版本上线${version}，请刷新页面查看。`)
         break
       }
     }
