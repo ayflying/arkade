@@ -29,7 +29,8 @@ type Config struct {
 	DataDir      string `toml:"data_dir"`      // 数据目录：persist 的 agent_id、后续编排文件与队列
 	Name         string `toml:"name"`          // 服务器显示名，留空则用 os.Hostname()
 	Socket       string `toml:"socket"`        // 运行时套接字覆盖，留空则自动发现
-	RuntimeKind  string `toml:"runtime_kind"`  // 可选：docker / podman / auto（仅影响探测顺序）
+	RuntimeKind  string `toml:"runtime_kind"`  // 可选：docker / podman / kubernetes / auto
+	Kubeconfig   string `toml:"kubeconfig"`    // 可选：Kubernetes/K3s kubeconfig 路径（留空支持 In-Cluster 或自动探测）
 	PreferPodman bool   `toml:"prefer_podman"` // 自动发现时优先 Podman
 
 	HeartbeatSec int    `toml:"heartbeat_sec"` // 与 Hub 协商失败时的兜底心跳间隔（秒）
@@ -130,6 +131,11 @@ func applyEnvOverrides(c *Config) {
 	if v := strings.TrimSpace(os.Getenv("RUNTIME_KIND")); v != "" {
 		c.RuntimeKind = v
 	}
+	if v := strings.TrimSpace(os.Getenv("ARKADE_KUBECONFIG")); v != "" {
+		c.Kubeconfig = v
+	} else if v := strings.TrimSpace(os.Getenv("KUBECONFIG")); v != "" && strings.TrimSpace(c.Kubeconfig) == "" {
+		c.Kubeconfig = v
+	}
 	if v := strings.TrimSpace(os.Getenv("HEARTBEAT_SEC")); v != "" {
 		if n, err := strconv.Atoi(v); err == nil && n > 0 {
 			c.HeartbeatSec = n
@@ -194,8 +200,14 @@ func (c *Config) applyDefaults() {
 		c.LogFormat = DefaultLogFormat
 	}
 	c.RuntimeKind = strings.ToLower(strings.TrimSpace(c.RuntimeKind))
-	if c.RuntimeKind == "" {
+	switch c.RuntimeKind {
+	case "":
 		c.RuntimeKind = "auto"
+	case "k8s", "k3s":
+		c.RuntimeKind = "kubernetes"
+	}
+	if strings.TrimSpace(c.Kubeconfig) != "" {
+		c.Kubeconfig = expandHome(c.Kubeconfig)
 	}
 }
 
@@ -241,9 +253,9 @@ func (c *Config) Validate() error {
 		problems = append(problems, fmt.Sprintf("log_format=%q 无效，可选 text / json", c.LogFormat))
 	}
 	switch c.RuntimeKind {
-	case "auto", "docker", "podman":
+	case "auto", "docker", "podman", "kubernetes":
 	default:
-		problems = append(problems, fmt.Sprintf("runtime_kind=%q 无效，可选 auto / docker / podman", c.RuntimeKind))
+		problems = append(problems, fmt.Sprintf("runtime_kind=%q 无效，可选 auto / docker / podman / kubernetes", c.RuntimeKind))
 	}
 	if c.HeartbeatSec <= 0 || c.HeartbeatSec > 300 {
 		problems = append(problems, fmt.Sprintf("heartbeat_sec=%d 不合理，应在 1~300 秒之间", c.HeartbeatSec))

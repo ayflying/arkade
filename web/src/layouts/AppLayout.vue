@@ -177,6 +177,7 @@ async function handleLogout(): Promise<void> {
           :active-key="activeMenuKey"
           :agent-id="agentId"
           :agent-name="agent?.name ?? ''"
+          :agent-runtime="agent?.runtime ?? ''"
           :collapsed="sidebarCollapsed"
         />
       </div>
@@ -255,6 +256,7 @@ async function handleLogout(): Promise<void> {
     :active-key="activeMenuKey"
     :agent-id="agentId"
     :agent-name="agent?.name ?? ''"
+    :agent-runtime="agent?.runtime ?? ''"
     :user-name="auth.displayName"
     :logging-out="loggingOut"
     @navigate="closeDrawer"

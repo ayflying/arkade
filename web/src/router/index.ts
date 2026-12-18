@@ -108,6 +108,56 @@ const agentChildRoutes: RouteRecordRaw[] = [
     component: () => import('@/views/VolumeFilesView.vue'),
     props: true,
     meta: { title: '存储卷文件', breadcrumbParent: 'agent-volumes', breadcrumbParam: 'name' }
+  },
+  // ───────────────────────── Kubernetes / K3s 集群页面 ─────────────────────────
+  {
+    path: 'k8s/stacks',
+    name: 'agent-k8s-stacks',
+    component: () => import('@/views/k8s/K8sStacksView.vue'),
+    props: true,
+    meta: { title: '应用编排' }
+  },
+  {
+    path: 'k8s/stacks/:name',
+    name: 'agent-k8s-stack-detail',
+    component: () => import('@/views/k8s/K8sStackDetailView.vue'),
+    props: true,
+    meta: { title: '编排详情', breadcrumbParent: 'agent-k8s-stacks', breadcrumbParam: 'name' }
+  },
+  {
+    path: 'k8s/workloads',
+    name: 'agent-k8s-workloads',
+    component: () => import('@/views/k8s/K8sWorkloadsView.vue'),
+    props: true,
+    meta: { title: '工作负载' }
+  },
+  {
+    path: 'k8s/pods',
+    name: 'agent-k8s-pods',
+    component: () => import('@/views/k8s/K8sPodsView.vue'),
+    props: true,
+    meta: { title: '容器组' }
+  },
+  {
+    path: 'k8s/nodes',
+    name: 'agent-k8s-nodes',
+    component: () => import('@/views/k8s/K8sNodesView.vue'),
+    props: true,
+    meta: { title: '集群节点' }
+  },
+  {
+    path: 'k8s/network',
+    name: 'agent-k8s-network',
+    component: () => import('@/views/k8s/K8sNetworkView.vue'),
+    props: true,
+    meta: { title: '服务与路由' }
+  },
+  {
+    path: 'k8s/storage',
+    name: 'agent-k8s-storage',
+    component: () => import('@/views/k8s/K8sStorageView.vue'),
+    props: true,
+    meta: { title: '配置与存储' }
   }
 ]
 

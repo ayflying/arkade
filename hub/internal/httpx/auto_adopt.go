@@ -172,6 +172,12 @@ func (a *autoAdopter) close() {
 func (a *autoAdopter) scan(parent context.Context, agent string) {
 	ctx, cancel := context.WithTimeout(parent, 3*time.Minute)
 	defer cancel()
+	// Kubernetes / K3s 节点不跑 Docker Compose，跳过外部 Compose 自动扫描避免无效 unsupported 往返。
+	if a.db != nil {
+		if rec, err := a.db.GetAgent(ctx, agent); err == nil && rec.Runtime == string(envelope.RuntimeKubernetes) {
+			return
+		}
+	}
 	adoptEnabled := a.enabled(ctx)
 	records, e := a.db.ListComposeStacks(ctx, agent)
 	if e != nil {

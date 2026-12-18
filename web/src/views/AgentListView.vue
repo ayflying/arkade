@@ -179,7 +179,8 @@ function enterAgent(agent: Agent): void {
     return
   }
   enteringId.value = agent.id
-  void router.push({ name: 'agent-stacks', params: { id: agent.id } }).finally(() => {
+  const targetRoute = agent.runtime === 'kubernetes' ? 'agent-k8s-workloads' : 'agent-stacks'
+  void router.push({ name: targetRoute, params: { id: agent.id } }).finally(() => {
     enteringId.value = ''
   })
 }

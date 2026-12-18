@@ -33,7 +33,8 @@ var ErrContainerConflict = errors.New("容器当前状态不允许此操作")
 type Kind string
 
 const (
-	KindDocker Kind = "docker"
-	KindPodman Kind = "podman"
-	KindNone   Kind = "none" // 未探测到可用运行时
+	KindDocker     Kind = "docker"
+	KindPodman     Kind = "podman"
+	KindKubernetes Kind = "kubernetes"
+	KindNone       Kind = "none" // 未探测到可用运行时
 )

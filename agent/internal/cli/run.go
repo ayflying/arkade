@@ -80,15 +80,26 @@ func cmdRun(args []string, stderr io.Writer) int {
 
 	// 注册表在服务模式与本地模式里都是同一份构造方式，见 localSetup。
 	reg := handler.NewRegistry()
-	composeMgr := buildComposeManager(cfg, rt)
-	// 把 Agent 生命周期交给 compose：镜像更新任务据此随退出一起取消。
-	composeMgr.RootCtx = ctx
-	// 镜像传输管理器与迁移临时区必须来自同一次 data_dir 判断，
-	// 因此在这里一起取得，避免"镜像能传但卷不能迁"这种半可用状态。
-	// 迁移的卷归档必须传临时区，否则注册表只会注册 compose.import，
-	// 界面上能点迁移、跑到卷那一步才报"方法不存在"——那种失败很难归因。
-	imageMgr, transferRoot := buildTransferManagers(cfg, rt)
-	handler.RegisterDefaultsFull(reg, rt, composeMgr, imageMgr, transferRoot, log)
+	if info.Kind == runtime.KindKubernetes {
+		// Kubernetes 模式只注册 K8s 与运行时信息处理器，避免向 Hub 虚报 Docker Compose/镜像传输能力。
+		handler.RegisterDefaultsFull(reg, rt, nil, nil, "", log)
+	} else {
+		composeMgr := buildComposeManager(cfg, rt)
+		// 把 Agent 生命周期交给 compose：镜像更新任务据此随退出一起取消。
+		if composeMgr != nil {
+			composeMgr.RootCtx = ctx
+		}
+		// 镜像传输管理器与迁移临时区必须来自同一次 data_dir 判断，
+		// 因此在这里一起取得，避免"镜像能传但卷不能迁"这种半可用状态。
+		// 迁移的卷归档必须传临时区，否则注册表只会注册 compose.import，
+		// 界面上能点迁移、跑到卷那一步才报"方法不存在"——那种失败很难归因。
+		imageMgr, transferRoot := buildTransferManagers(cfg, rt)
+		handler.RegisterDefaultsFull(reg, rt, composeMgr, imageMgr, transferRoot, log)
+		if imageMgr != nil {
+			go imageMgr.RunSweeper(ctx)
+			defer imageMgr.Close()
+		}
+	}
 	// 取消全部进行中的镜像更新任务（含其 compose 子进程）。
 	// 注册在 Registry 上而不是单独 defer：这样任何持有 Registry 的
 	// 部署路径（服务模式 / 本地模式）都会经过它，不会漏接线。
@@ -99,19 +110,9 @@ func cmdRun(args []string, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "错误: 构造连接器失败: %v\n", err)
 		return exitFail
 	}
-	// 注册独立通道的容器交互式 PTY 终端能力（必须在 agent.Run 握手之前登记，
-	// 以便 hello 能力清单自动包含 container.terminal.open）。
+	// 注册独立通道的交互式 PTY 终端能力（Docker 容器终端或 K8s Pod 终端），
+	// 必须在 agent.Run 握手之前登记，以便 hello 能力清单诚实上报。
 	handler.RegisterTerminal(reg, rt, agent.DialTerminal, ctx, log)
-
-	// 后台清扫传输临时区：没有它，Hub 崩溃或浏览器关闭后留下的几 GB 归档
-	// 会永久占着配额，后续传输全被拒且用户看不出原因。
-	if imageMgr != nil {
-		go imageMgr.RunSweeper(ctx)
-		// 优雅退出时清掉本进程留下的临时归档（见 Close 的说明）：
-		// 不清理的话它们要等到"下次启动"才会被 cleanupOrphans 收走，
-		// 而下次启动可能是几天后。
-		defer imageMgr.Close()
-	}
 
 	// 后台回收本程序遗留的 helper 容器（volume 文件助手 / 编排配置助手）。
 	//

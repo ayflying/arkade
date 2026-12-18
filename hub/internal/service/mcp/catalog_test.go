@@ -11,6 +11,7 @@ import (
 
 	agents "arkade/hub/api/agents/v1"
 	images "arkade/hub/api/imagetasks/v1"
+	k8sapi "arkade/hub/api/k8s/v1"
 	resources "arkade/hub/api/resources/v1"
 	stacks "arkade/hub/api/stacks/v1"
 	"arkade/protocol/composehash"
@@ -27,6 +28,8 @@ func TestCatalogContracts(t *testing.T) {
 		resources.ContainerStartReq{}, resources.ContainerStopReq{}, resources.ContainerRestartReq{}, resources.ContainerRemoveReq{},
 		resources.ListNetworksReq{}, resources.RemoveNetworkReq{}, resources.ListVolumesReq{}, resources.RemoveVolumeReq{},
 		resources.ListImagesReq{}, resources.RemoveImageReq{}, images.PullReq{}, images.GetReq{},
+		k8sapi.ListNodesReq{}, k8sapi.ListWorkloadsReq{}, k8sapi.ListPodsReq{}, k8sapi.PodLogsReq{}, k8sapi.PodExecReq{},
+		k8sapi.RestartWorkloadReq{}, k8sapi.ScaleWorkloadReq{}, k8sapi.ListStacksReq{}, k8sapi.CreateStackReq{}, k8sapi.ApplyStackReq{},
 	}
 	routes := make(map[string]reflect.Type, len(apiRoutes))
 	for _, api := range apiRoutes {
@@ -99,8 +102,8 @@ func TestCatalogContracts(t *testing.T) {
 			t.Errorf("missing tool for %s", route)
 		}
 	}
-	if got := len(Catalog()); got != 28 {
-		t.Errorf("expected exactly 28 curated MCP tools, got %d", got)
+	if got := len(Catalog()); got != 38 {
+		t.Errorf("expected exactly 38 curated MCP tools, got %d", got)
 	}
 	for _, removed := range []string{
 		"arkade_list_volume_files", "arkade_read_volume_file", "arkade_create_volume_file",

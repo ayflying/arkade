@@ -3,8 +3,11 @@ package runtime
 import (
 	"context"
 	"fmt"
+	"os"
 	"strings"
 	"time"
+
+	"arkade/agent/internal/k8s"
 )
 
 // Config 是创建运行时的配置。
@@ -19,6 +22,10 @@ type Config struct {
 	// PreferPodman 在自动发现时优先尝试 Podman 套接字。
 	// 注意它只影响"先试谁"，最终引擎类型以探测结果为准。
 	PreferPodman bool
+	// RuntimeKind 可选显式引擎类型（auto / docker / podman / kubernetes）。
+	RuntimeKind string
+	// Kubeconfig 显式指定 Kubernetes/K3s kubeconfig 文件路径（非空时直接按 Kubernetes 探测）。
+	Kubeconfig string
 	// HostRoot 是"容器内的宿主机根目录"，留空表示没有挂进来。
 	//
 	// ============================ 为什么需要它 ============================
@@ -55,6 +62,18 @@ func New(cfg Config) (Runtime, error) {
 func NewWithContext(ctx context.Context, cfg Config) (Runtime, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
+
+	rk := strings.ToLower(strings.TrimSpace(cfg.RuntimeKind))
+	explicitK8s := rk == "kubernetes" || rk == "k8s" || rk == "k3s" || strings.TrimSpace(cfg.Kubeconfig) != ""
+	// 显式指定 Kubernetes/kubeconfig，或在集群 Pod 内运行且未显式指定 Docker/Podman 套接字时，走 K8s 运行时。
+	if explicitK8s || ((rk == "" || rk == "auto") && strings.TrimSpace(cfg.Socket) == "" && k8s.InClusterAvailable()) {
+		rt, err := newKubernetesRuntime(ctx, cfg.Kubeconfig)
+		if err != nil {
+			return NewNone(""), fmt.Errorf("探测 Kubernetes 集群失败: %w", err)
+		}
+		return rt, nil
+	}
+
 	endpoints := discoverEndpoints(cfg.Socket)
 	if cfg.PreferPodman && strings.TrimSpace(cfg.Socket) == "" {
 		endpoints = preferPodmanFirst(endpoints)
@@ -95,7 +114,18 @@ func NewWithContext(ctx context.Context, cfg Config) (Runtime, error) {
 		}
 		return NewNone(""), fmt.Errorf("按配置探测运行时失败: %w", lastErr)
 	}
+	// 自动模式下若宿主机既无 Docker 也无 Podman，但存在 K3s 默认 kubeconfig，自动识别为 K3s 节点。
+	if (rk == "" || rk == "auto") && fileExists(k8s.DefaultK3sKubeconfig) {
+		if rt, kerr := newKubernetesRuntime(ctx, k8s.DefaultK3sKubeconfig); kerr == nil {
+			return rt, nil
+		}
+	}
 	return NewNone(""), nil
+}
+
+func fileExists(p string) bool {
+	_, err := os.Stat(p)
+	return err == nil
 }
 
 // preferPodmanFirst 把 podman 相关端点提到最前面，其余保持原序。

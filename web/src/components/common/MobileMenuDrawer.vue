@@ -28,6 +28,8 @@ interface Props {
   agentId: string | null
   /** 当前服务器名，展示在操作分组标题上，让用户确认自己点的是哪台机器 */
   agentName?: string
+  /** 当前服务器运行时类型 */
+  agentRuntime?: string
   /** 当前用户名，展示在抽屉底部 */
   userName: string
   /** 退出登录进行中 */
@@ -36,6 +38,7 @@ interface Props {
 
 withDefaults(defineProps<Props>(), {
   agentName: '',
+  agentRuntime: '',
   loggingOut: false
 })
 
@@ -72,7 +75,13 @@ function handleUpdateShow(value: boolean): void {
       </template>
 
       <!-- 与桌面侧边栏共用同一份菜单；导航完成后由父组件关闭抽屉 -->
-      <site-menu :active-key="activeKey" :agent-id="agentId" :agent-name="agentName" @navigate="emit('navigate')" />
+      <site-menu
+        :active-key="activeKey"
+        :agent-id="agentId"
+        :agent-name="agentName"
+        :agent-runtime="agentRuntime"
+        @navigate="emit('navigate')"
+      />
 
       <template #footer>
         <div class="drawer-footer">

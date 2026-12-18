@@ -465,6 +465,8 @@ func toProtoKind(k runtime.Kind) envelope.RuntimeKind {
 		return envelope.RuntimeDocker
 	case runtime.KindPodman:
 		return envelope.RuntimePodman
+	case runtime.KindKubernetes:
+		return envelope.RuntimeKubernetes
 	default:
 		return envelope.RuntimeNone
 	}

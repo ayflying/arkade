@@ -23,8 +23,8 @@
  * 直接给出可复制的单文件部署配置。
  */
 import { computed, ref, watch } from 'vue'
-import { NAlert, NButton, NInput, NModal, NTag } from 'naive-ui'
-import { buildComposeSnippet, guessHubUrl, validateHubUrl } from '@/utils/agentDeploy'
+import { NAlert, NButton, NInput, NModal, NRadioButton, NRadioGroup, NTag } from 'naive-ui'
+import { buildComposeSnippet, buildK8sManifestSnippet, guessHubUrl, validateHubUrl } from '@/utils/agentDeploy'
 import type { Enrollment } from '@/types/agent'
 import { copyToClipboard, selectElementText } from '@/utils/clipboard'
 import { toastError, toastSuccess } from '@/utils/feedback'
@@ -66,6 +66,8 @@ const token = ref('')
 const hubUrl = ref('')
 /** 是否已确认「我已知晓密钥只显示一次」——勾选后才显示片段，降低误关风险 */
 const acknowledged = ref(false)
+/** 部署形态切换：docker（默认 Compose）或 kubernetes（K8s / K3s 集群清单） */
+const deployMode = ref<'docker' | 'kubernetes'>('docker')
 
 /** 编排片段与密钥输入框：复制失败时用它们把文本选中，交回用户 Ctrl+C */
 const snippetRef = ref<HTMLElement | null>(null)
@@ -81,7 +83,8 @@ function tokenInputElement(): HTMLElement | null {
 const hubUrlError = computed(() => validateHubUrl(hubUrl.value))
 const composeSnippet = computed(() => {
   if (token.value === '' || hubUrlError.value !== '') return ''
-  return buildComposeSnippet({ agentName: props.agentName, token: token.value, hubUrl: hubUrl.value })
+  const input = { agentName: props.agentName, token: token.value, hubUrl: hubUrl.value }
+  return deployMode.value === 'kubernetes' ? buildK8sManifestSnippet(input) : buildComposeSnippet(input)
 })
 
 /**
@@ -212,15 +215,25 @@ function handleClose(): void {
 
     <template v-else>
       <div class="enroll__snippet-header">
-        <strong>docker-compose.yml</strong>
+        <n-radio-group v-model:value="deployMode" size="small">
+          <n-radio-button value="docker">Docker / Podman</n-radio-button>
+          <n-radio-button value="kubernetes">Kubernetes / K3s 集群</n-radio-button>
+        </n-radio-group>
         <n-button size="tiny" quaternary :disabled="composeSnippet === ''" @click="copyText(composeSnippet, '配置', snippetRef)">
-          复制编排文件
+          {{ deployMode === 'kubernetes' ? '复制安装命令' : '复制编排文件' }}
         </n-button>
       </div>
 
       <pre v-if="composeSnippet !== ''" ref="snippetRef" class="enroll__code">{{ composeSnippet }}</pre>
 
-      <n-alert type="info" :bordered="false" class="enroll__steps">
+      <n-alert v-if="deployMode === 'kubernetes'" type="info" :bordered="false" class="enroll__steps">
+        <ol class="enroll__ol">
+          <li>在 K3s / Kubernetes 控制节点（已配置 <code>kubectl</code>）直接粘贴执行上面的命令。</li>
+          <li>Agent 会自动在 <code>arkade-system</code> 命名空间启动，通过集群内 ServiceAccount 访问 API，并反向连回 Hub（无需开放 6443 到公网）。</li>
+          <li>回到 Arkade 服务器列表等待状态变为「在线」即可管理集群节点、工作负载、Pod 与 YAML 编排。</li>
+        </ol>
+      </n-alert>
+      <n-alert v-else type="info" :bordered="false" class="enroll__steps">
         <ol class="enroll__ol">
           <li>在目标服务器上把上面的配置保存为 <code>docker-compose.yml</code>。</li>
           <li>在文件所在目录执行 <code>docker compose up -d</code> 启动 Agent。</li>

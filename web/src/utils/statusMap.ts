@@ -64,13 +64,15 @@ export function mapContainerState(state: string): StatusStyle {
   }
 }
 
-/** 容器运行时映射：docker / podman / none */
-export function mapRuntime(runtime: string): string {
+/** 容器运行时映射：docker / podman / kubernetes(K3s) / none */
+export function mapRuntime(runtime: string, runtimeVersion = ''): string {
   switch (runtime) {
     case 'docker':
       return 'Docker'
     case 'podman':
       return 'Podman'
+    case 'kubernetes':
+      return runtimeVersion.toLowerCase().includes('k3s') ? 'K3s' : 'Kubernetes'
     case 'none':
       return '未探测到运行时'
     default:

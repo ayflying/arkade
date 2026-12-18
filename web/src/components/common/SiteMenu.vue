@@ -29,6 +29,8 @@ interface Props {
    * 用户可能因此在错误的机器上操作。空串时菜单自动退回显示 id。
    */
   agentName?: string
+  /** 当前服务器运行时类型（docker / podman / kubernetes），决定展开哪套操作菜单 */
+  agentRuntime?: string
   /** 是否折叠为图标窄栏（平板档）；折叠后 NMenu 只显示图标 */
   collapsed?: boolean
   /** 导航完成后的回调（手机端用它关闭抽屉） */
@@ -37,6 +39,7 @@ interface Props {
 
 const props = withDefaults(defineProps<Props>(), {
   agentName: '',
+  agentRuntime: '',
   collapsed: false,
   onNavigate: undefined
 })
@@ -50,7 +53,7 @@ const router = useRouter()
  * 操作菜单里的跳转参数必须跟着变，否则切了服务器仍跳到旧服务器。
  */
 const auth = useAuthStore()
-const menuOptions = computed(() => buildMenuOptions(props.agentId, props.agentName, auth.isAdmin))
+const menuOptions = computed(() => buildMenuOptions(props.agentId, props.agentName, auth.isAdmin, props.agentRuntime))
 
 /**
  * 菜单点击：key 即 routeName（约定见 menuConfig.buildMenuOptions）。

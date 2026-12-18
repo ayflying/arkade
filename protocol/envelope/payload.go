@@ -3,13 +3,14 @@ package envelope
 // 各方法共用的载荷结构。放在这里而不是 hub/agent 内部，是为了让两端共享字段定义，
 // 任何字段改动都会同时影响两端编译，不会出现只在一边改了却忘记另一边的情况。
 
-// RuntimeKind 运行时类型。首期只支持 docker 与 podman（决策 D-01）。
+// RuntimeKind 运行时类型。支持 docker、podman 与 kubernetes（含 K3s）。
 type RuntimeKind string
 
 const (
-	RuntimeDocker RuntimeKind = "docker"
-	RuntimePodman RuntimeKind = "podman"
-	RuntimeNone   RuntimeKind = "none" // 未探测到可用运行时
+	RuntimeDocker     RuntimeKind = "docker"
+	RuntimePodman     RuntimeKind = "podman"
+	RuntimeKubernetes RuntimeKind = "kubernetes"
+	RuntimeNone       RuntimeKind = "none" // 未探测到可用运行时
 )
 
 // RuntimeInfo 描述 Agent 所在机器的运行时情况。

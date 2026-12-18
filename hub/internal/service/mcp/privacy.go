@@ -17,6 +17,9 @@ func publicFields(tool string) []string {
 	if fields := stackPublicFields(tool); fields != nil {
 		return fields
 	}
+	if fields := k8sPublicFields(tool); fields != nil {
+		return fields
+	}
 	return resourcePublicFields(tool)
 }
 
@@ -101,7 +104,7 @@ func safeToolResponse(out *response, policy publicFieldTree, tool string) *proto
 	projected, _ := projectPublicValue(body, policy)
 	result := projected.(map[string]any)
 	switch tool {
-	case "arkade_get_container_logs":
+	case "arkade_get_container_logs", "arkade_k8s_get_pod_logs":
 		limitContainerLogs(result)
 	case "arkade_create_stack", "arkade_delete_stack":
 		enrichStackSaveResult(result, body)

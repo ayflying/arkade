@@ -17,6 +17,7 @@ func Catalog() []Tool {
 	tools = append(tools, catalogStacks()...)
 	tools = append(tools, catalogResources()...)
 	tools = append(tools, catalogImages()...)
+	tools = append(tools, catalogK8s()...)
 	return tools
 }
 

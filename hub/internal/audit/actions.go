@@ -153,6 +153,19 @@ const (
 	// 可观测性（OpenTelemetry OTLP/HTTP）上报配置。
 	// 请求体中的 Authorization 鉴权头永不进审计，只记录修改事件。
 	ActionTelemetryUpdate = "telemetry.update"
+
+	// Kubernetes / K3s 集群操作（遵循 域.动作 单点号命名规范）
+	ActionK8sWorkloadScale   = "k8s.workload_scale"
+	ActionK8sWorkloadRestart = "k8s.workload_restart"
+	ActionK8sWorkloadImage   = "k8s.workload_image"
+	ActionK8sPodDelete       = "k8s.pod_delete"
+	ActionK8sPodExec         = "k8s.pod_exec"
+	ActionK8sPodTerminal     = "k8s.pod_terminal"
+	ActionK8sStackCreate     = "k8s.stack_create"
+	ActionK8sStackUpdate     = "k8s.stack_update"
+	ActionK8sStackApply      = "k8s.stack_apply"
+	ActionK8sStackRollback   = "k8s.stack_rollback"
+	ActionK8sStackDelete     = "k8s.stack_delete"
 )
 
 // 结果取值。
@@ -240,6 +253,18 @@ var labels = map[string]string{
 	ActionRegistryUse:    "使用镜像仓库凭据",
 
 	ActionTelemetryUpdate: "修改可观测性上报配置",
+
+	ActionK8sWorkloadScale:   "调整 K8s 工作负载副本数",
+	ActionK8sWorkloadRestart: "滚动重启 K8s 工作负载",
+	ActionK8sWorkloadImage:   "更新 K8s 工作负载镜像",
+	ActionK8sPodDelete:       "删除 K8s Pod",
+	ActionK8sPodExec:         "在 K8s Pod 内执行命令",
+	ActionK8sPodTerminal:     "打开 K8s Pod 交互终端",
+	ActionK8sStackCreate:     "创建 K8s YAML 编排",
+	ActionK8sStackUpdate:     "更新 K8s YAML 编排",
+	ActionK8sStackApply:      "部署 K8s YAML 编排",
+	ActionK8sStackRollback:   "回滚 K8s YAML 编排版本",
+	ActionK8sStackDelete:     "删除 K8s YAML 编排",
 }
 
 // ActionLabel 返回动作的中文名。

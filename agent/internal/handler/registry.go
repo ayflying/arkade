@@ -216,6 +216,11 @@ func registerAll(reg *Registry, rt runtime.Runtime, composeMgr *compose.Manager,
 		log = slog.New(slog.NewTextHandler(io.Discard, &slog.HandlerOptions{Level: slog.LevelError}))
 	}
 	reg.Register(envelope.MethodRuntimeInfo, newRuntimeInfoHandler(rt))
+	// Kubernetes / K3s 运行时只注册独立 k8s.* 协议域，不向 Hub 暴露 Docker/Podman 容器、网络、卷与 Compose 方法。
+	if _, isK8s := rt.(runtime.KubernetesRuntime); isK8s {
+		registerK8sHandlers(reg, rt)
+		return
+	}
 	reg.Register(envelope.LocalMethodContainerList, newListHandler(rt))
 	reg.Register(envelope.LocalMethodContainerStart, newStartHandler(rt))
 	reg.Register(envelope.LocalMethodContainerStop, newStopHandler(rt))

@@ -85,7 +85,7 @@ export function createAgentColumns(handlers: AgentColumnHandlers): DataTableColu
       key: 'runtime',
       width: 150,
       render: (row) => {
-        const runtime = mapRuntime(row.runtime)
+        const runtime = mapRuntime(row.runtime, row.runtime_version ?? '')
         // 引擎版本为空时不显示多余的括号
         return h('span', { class: 'runtime-cell' }, [
           h('span', runtime),

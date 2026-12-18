@@ -5,6 +5,7 @@ import (
 	agentscontroller "arkade/hub/internal/controller/agents"
 	externalcontroller "arkade/hub/internal/controller/external"
 	imagescontroller "arkade/hub/internal/controller/imagetasks"
+	k8scontroller "arkade/hub/internal/controller/k8s"
 	monitorcontroller "arkade/hub/internal/controller/monitor"
 	registriescontroller "arkade/hub/internal/controller/registries"
 	resourcescontroller "arkade/hub/internal/controller/resources"
@@ -43,6 +44,14 @@ func bindOperationalRoutes(s *ghttp.Server, d Deps) {
 		resourcesDeps.AgentOnline = d.Registry.IsOnline
 	}
 	bindNativeModule(s, d, resourcescontroller.New(resourcesDeps))
+	bindNativeModule(s, d, k8scontroller.New(k8scontroller.Deps{
+		DB:             d.DB,
+		Registry:       d.Registry,
+		TerminalBroker: d.TerminalBroker,
+		Ops:            d.Ops,
+		Session:        session,
+		Log:            d.Log,
+	}))
 	bindNativeModule(s, d, imagescontroller.New(imagescontroller.Deps{DB: d.DB, Registry: d.Registry, Tasks: d.ImageTasks, Session: session, Log: d.Log}))
 	bindNativeModule(s, d, externalcontroller.New(externalcontroller.Deps{DB: d.DB, Ops: d.Ops, Session: session, Log: d.Log,
 		AutoAdoptState: func(agent, name string) (string, string) {

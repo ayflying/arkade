@@ -50,6 +50,16 @@ export const AGENT_OPERATION_ITEMS: MenuItemDef[] = [
   { routeName: 'agent-volumes', label: '存储卷', icon: 'volume' }
 ]
 
+/** Kubernetes / K3s 集群操作菜单项（runtime === 'kubernetes' 时展示）。 */
+export const K8S_OPERATION_ITEMS: MenuItemDef[] = [
+  { routeName: 'agent-k8s-stacks', label: '应用编排', icon: 'stack' },
+  { routeName: 'agent-k8s-workloads', label: '工作负载', icon: 'container' },
+  { routeName: 'agent-k8s-pods', label: '容器组', icon: 'overview' },
+  { routeName: 'agent-k8s-nodes', label: '集群节点', icon: 'server' },
+  { routeName: 'agent-k8s-network', label: '服务与路由', icon: 'network' },
+  { routeName: 'agent-k8s-storage', label: '配置与存储', icon: 'volume' }
+]
+
 /**
  * 顶部固定入口：全局导航（与「是否选中服务器」无关）。
  *
@@ -118,7 +128,8 @@ function toMenuOption(item: MenuItemDef): MenuOption {
 export function buildMenuOptions(
   agentId: string | null,
   agentName = '',
-  isAdmin = false
+  isAdmin = false,
+  agentRuntime = ''
 ): MenuOption[] {
   const groups: MenuOption[] = [
     {
@@ -135,11 +146,12 @@ export function buildMenuOptions(
      * （agentId === null 时整组不渲染）。
      */
     const displayName = agentName.trim() === '' ? agentId : agentName.trim()
+    const opItems = agentRuntime === 'kubernetes' ? K8S_OPERATION_ITEMS : AGENT_OPERATION_ITEMS
     groups.push({
       type: 'group',
       key: 'agent-operations',
       label: renderGroupLabel(displayName),
-      children: AGENT_OPERATION_ITEMS.map((item) => toMenuOption(item))
+      children: opItems.map((item) => toMenuOption(item))
     } as MenuOption)
   }
 
@@ -193,7 +205,15 @@ const ROUTE_TO_MENU_KEY: Record<string, string> = {
   'agent-networks': 'agent-networks',
   'agent-volumes': 'agent-volumes',
   // 存储卷文件管理属于「存储卷」这一菜单项的下级页面
-  'agent-volume-files': 'agent-volumes'
+  'agent-volume-files': 'agent-volumes',
+  // Kubernetes / K3s 集群操作菜单
+  'agent-k8s-stacks': 'agent-k8s-stacks',
+  'agent-k8s-stack-detail': 'agent-k8s-stacks',
+  'agent-k8s-workloads': 'agent-k8s-workloads',
+  'agent-k8s-pods': 'agent-k8s-pods',
+  'agent-k8s-nodes': 'agent-k8s-nodes',
+  'agent-k8s-network': 'agent-k8s-network',
+  'agent-k8s-storage': 'agent-k8s-storage'
 }
 
 /** 根据路由名得到高亮的菜单 key；未知路由返回 null（不高亮任何项） */
@@ -209,7 +229,11 @@ export function resolveActiveMenuKey(routeName: string | symbol | null | undefin
  */
 export function isMenuRouteName(key: string): boolean {
   const globalKeys = GLOBAL_ENTRIES.map((item) => item.routeName)
-  return globalKeys.includes(key) || AGENT_OPERATION_ITEMS.some((item) => item.routeName === key)
+  return (
+    globalKeys.includes(key) ||
+    AGENT_OPERATION_ITEMS.some((item) => item.routeName === key) ||
+    K8S_OPERATION_ITEMS.some((item) => item.routeName === key)
+  )
 }
 
 /** 全局入口（不依赖选中服务器）的 routeName 集合：SiteMenu 据此决定跳转是否带 :id */

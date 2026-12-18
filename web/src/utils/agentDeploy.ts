@@ -48,6 +48,11 @@ function quoteComposeValue(value: string): string {
   return JSON.stringify(value.replace(/\$/g, () => '$$'))
 }
 
+/** 标准 YAML 字符串引用（不额外转义 $，适用于 K8s 清单）。 */
+function quoteYamlValue(value: string): string {
+  return JSON.stringify(value)
+}
+
 /** 镜像默认执行 run，直接读取环境变量，无需挂载 TOML。 */
 export function buildComposeSnippet(input: DeploySnippetInput): string {
   const hubUrl = parseHubUrl(input.hubUrl)
@@ -70,5 +75,96 @@ services:
       # 与宿主机保持同路径挂载，确保编排文件在宿主机可直接访问（宝塔等外部面板也可定位）。
       - ${AGENT_DATA_DIR}:${AGENT_DATA_DIR}
       - /var/run/docker.sock:/var/run/docker.sock
+`
+}
+
+/**
+ * 生成 Kubernetes / K3s 集群内一键部署清单（kubectl apply -f -）。
+ * Agent 通过 In-Cluster ServiceAccount 连接本集群 API，并反向 WebSocket 接入 Hub，
+ * 无需将集群 6443 端口暴露到公网。
+ */
+export function buildK8sManifestSnippet(input: DeploySnippetInput): string {
+  const hubUrl = parseHubUrl(input.hubUrl)
+  if (typeof hubUrl === 'string') throw new Error(hubUrl)
+
+  const agentName = input.agentName || 'k8s-cluster'
+  return `# 在目标 K3s / Kubernetes 控制节点执行以下命令即可接入：
+# （包含专属密钥，请妥善保管，不要提交到版本库）
+kubectl apply -f - <<'EOF'
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: arkade-system
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: arkade-agent
+  namespace: arkade-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: arkade-agent-admin
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cluster-admin
+subjects:
+  - kind: ServiceAccount
+    name: arkade-agent
+    namespace: arkade-system
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: arkade-agent-secret
+  namespace: arkade-system
+type: Opaque
+stringData:
+  AGENT_TOKEN: ${quoteYamlValue(input.token)}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: arkade-agent
+  namespace: arkade-system
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: arkade-agent
+  template:
+    metadata:
+      labels:
+        app: arkade-agent
+    spec:
+      serviceAccountName: arkade-agent
+      containers:
+        - name: agent
+          image: ${DEFAULT_AGENT_IMAGE}
+          imagePullPolicy: Always
+          env:
+            - name: RUNTIME_KIND
+              value: "kubernetes"
+            - name: HUB_URL
+              value: ${quoteYamlValue(hubUrl.origin)}
+            - name: AGENT_NAME
+              value: ${quoteYamlValue(agentName)}
+            - name: DATA_DIR
+              value: "/tmp/arkade-agent"
+            - name: AGENT_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: arkade-agent-secret
+                  key: AGENT_TOKEN
+          resources:
+            requests:
+              cpu: "20m"
+              memory: "32Mi"
+            limits:
+              cpu: "500m"
+              memory: "256Mi"
+EOF
 `
 }

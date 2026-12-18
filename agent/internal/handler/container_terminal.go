@@ -30,6 +30,10 @@ func RegisterTerminal(reg *Registry, rt runtime.Runtime, dial TerminalDialFunc, 
 	if reg == nil || dial == nil {
 		return
 	}
+	if _, isK8s := rt.(runtime.KubernetesRuntime); isK8s {
+		registerK8sTerminal(reg, rt, dial, rootCtx, log)
+		return
+	}
 	termRT, ok := rt.(runtime.ContainerTerminalRuntime)
 	if !ok {
 		return

@@ -48,6 +48,12 @@ func (s *monitorSource) Agents(ctx context.Context) ([]monitor.Agent, error) {
 	return out, nil
 }
 func (s *monitorSource) Snapshot(ctx context.Context, id string, projects []string) (envelope.MonitorSnapshot, error) {
+	// Kubernetes / K3s Agent 不提供 Docker 容器监控快照接口，返回空快照避免误报采集失败。
+	if s.db != nil {
+		if rec, err := s.db.GetAgent(ctx, id); err == nil && rec.Runtime == string(envelope.RuntimeKubernetes) {
+			return envelope.MonitorSnapshot{Complete: true}, nil
+		}
+	}
 	payload := envelope.MonitorSnapshotPayload{}
 	if projects != nil {
 		// 只采集已接管编排项目的容器；旧 Agent 忽略 scope，仍按全量返回，

@@ -63,6 +63,9 @@ export function selectBatchSelfUpdateTargets(
       skipped.local++
       continue
     }
+    if (agent.runtime === 'kubernetes') {
+      continue
+    }
     if (updatingIds.has(agent.id)) {
       skipped.updating++
       continue

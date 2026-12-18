@@ -301,4 +301,32 @@ const (
 	LocalMethodVolumeImportCancel    = MethodVolumeImportCancel
 	LocalMethodComposeMigrationPlan  = MethodComposeMigrationPlan
 	LocalMethodComposeImport         = MethodComposeImport
+
+	// Kubernetes / K3s 集群管理原语。
+	//
+	// 仅在运行时为 kubernetes（含 K3s）时注册，与 Docker/Podman 方法完全隔离。
+	MethodK8sClusterSummary = "k8s.cluster.summary"
+	MethodK8sNodeList       = "k8s.node.list"
+	MethodK8sWorkloadList   = "k8s.workload.list"
+	MethodK8sWorkloadGet    = "k8s.workload.get"
+	MethodK8sWorkloadScale  = "k8s.workload.scale"
+	MethodK8sWorkloadRestart  = "k8s.workload.restart"
+	MethodK8sWorkloadSetImage = "k8s.workload.set_image"
+	MethodK8sPodList          = "k8s.pod.list"
+	MethodK8sPodGet           = "k8s.pod.get"
+	MethodK8sPodLogs          = "k8s.pod.logs"
+	MethodK8sPodDelete        = "k8s.pod.delete"
+	MethodK8sPodExec          = "k8s.pod.exec"
+	MethodK8sPodTerminalOpen  = "k8s.pod.terminal.open"
+	MethodK8sServiceList      = "k8s.service.list"
+	MethodK8sIngressList      = "k8s.ingress.list"
+	MethodK8sConfigMapList    = "k8s.configmap.list"
+	MethodK8sConfigMapGet     = "k8s.configmap.get"
+	MethodK8sSecretList       = "k8s.secret.list"
+	MethodK8sSecretGet        = "k8s.secret.get"
+	MethodK8sPVCList          = "k8s.pvc.list"
+	MethodK8sEventList        = "k8s.event.list"
+	MethodK8sApply            = "k8s.apply"
+	MethodK8sStackResources   = "k8s.stack.resources"
+	MethodK8sStackDelete      = "k8s.stack.delete"
 )
