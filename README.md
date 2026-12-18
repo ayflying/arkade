@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <code>当前版本：0.27.1</code> · <code>Go 1.24 + Vue 3 + PostgreSQL</code> · <code>Apache-2.0</code>
+  <code>当前版本：0.27.2</code> · <code>Go 1.24 + Vue 3 + PostgreSQL</code> · <code>Apache-2.0</code>
 </p>
 
 <p align="center">
