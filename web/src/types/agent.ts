@@ -162,6 +162,10 @@ export type DeleteAgentResponse = {
    * 正确说法：「配置仍保留在 Hub，服务器重新接入后可继续访问」。
    */
   orphan_stacks: number
+  /** 在线删除时是否已成功触发自动卸载 Agent 自身容器或工作负载 */
+  uninstalled?: boolean
+  /** 自动卸载的结果或未完成原因 */
+  uninstall_message?: string
   /** 后端给出的中文结果说明 */
   message: string
 }

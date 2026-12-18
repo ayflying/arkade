@@ -24,6 +24,11 @@ func (d *dialer) discover(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("请求 Hub 接入发现失败: %w", err)
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusUnauthorized {
+		return "", &fatalLinkError{
+			reason: "Hub 拒绝认证（HTTP 401）：该服务器记录可能已被删除或接入密钥已失效，请重新接入或清理当前 Agent",
+		}
+	}
 	if resp.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("Hub 接入发现失败（HTTP %d）", resp.StatusCode)
 	}

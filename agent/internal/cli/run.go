@@ -105,6 +105,10 @@ func cmdRun(args []string, stderr io.Writer) int {
 	// 部署路径（服务模式 / 本地模式）都会经过它，不会漏接线。
 	defer reg.Close()
 
+	// 仅独立运行的远端 Agent 注册自动卸载处理器：
+	// 当管理员在 Hub 删除在线服务器时，自动清理 Agent 自身容器或 K8s 工作负载。
+	handler.RegisterSelfUninstall(reg, rt, log)
+
 	agent, err := buildLinkAgent(cfg, log, rt, reg)
 	if err != nil {
 		fmt.Fprintf(stderr, "错误: 构造连接器失败: %v\n", err)

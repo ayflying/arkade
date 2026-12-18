@@ -85,6 +85,9 @@ const (
 	// 重建会把执行者杀掉，所以本方法只回答"已提交"：
 	// 拉取与重建交给一次性容器异步完成，调用方靠"版本号变了 / 重新上线了"判定结果。
 	MethodSelfUpdate = "self.update"
+	// MethodSelfUninstall 在 Hub 删除服务器且 Agent 在线时触发 Agent 卸载自身容器或 K8s 工作负载。
+	// 只清理 Agent 自身，绝不触碰任何业务容器、镜像、网络、数据卷或业务命名空间。
+	MethodSelfUninstall = "self.uninstall"
 
 	// 镜像
 	MethodImageList   = "image.list"   // 列出镜像

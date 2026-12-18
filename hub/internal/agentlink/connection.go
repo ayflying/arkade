@@ -20,13 +20,19 @@ import (
 	"arkade/protocol/envelope"
 )
 
+type closeNoticeItem struct {
+	raw  []byte
+	done chan struct{}
+}
+
 // connection 表示一个已建连的 Agent。
 type connection struct {
 	agentID        string
 	ws             *websocket.Conn
 	log            *slog.Logger
-	enqueue        chan []byte         // 出站队列，由写 goroutine 消费
-	pending        map[string]*pending // 在途请求：请求 ID → 等待槽
+	enqueue        chan []byte          // 出站队列，由写 goroutine 消费
+	closeNotice    chan closeNoticeItem // 管理员关闭通知的同步冲刷通道，确保帧先发出再关连接
+	pending        map[string]*pending  // 在途请求：请求 ID → 等待槽
 	mu             sync.Mutex          // 保护 pending 与 closed
 	closed         bool
 	closeCh        chan struct{} // 关闭信号，供读/写/心跳三条路径感知
@@ -44,13 +50,14 @@ func newConnection(agentID string, ws *websocket.Conn, log *slog.Logger) *connec
 		ws.SetReadLimit(maxFrameReadBytes)
 	}
 	return &connection{
-		agentID:  agentID,
-		ws:       ws,
-		log:      log.With("agent_id", agentID),
-		enqueue:  make(chan []byte, writeQueueSize),
-		pending:  make(map[string]*pending),
-		closeCh:  make(chan struct{}),
-		lastSeen: time.Now(),
+		agentID:     agentID,
+		ws:          ws,
+		log:         log.With("agent_id", agentID),
+		enqueue:     make(chan []byte, writeQueueSize),
+		closeNotice: make(chan closeNoticeItem, 1),
+		pending:     make(map[string]*pending),
+		closeCh:     make(chan struct{}),
+		lastSeen:    time.Now(),
 	}
 }
 
@@ -103,15 +110,38 @@ const methodSessionClose = "session.close"
 // Agent 就能打印出"该服务器已被管理员禁用"并停止重连。
 //
 // 发送失败不报错：对端可能已经死了，那种情况下我们能做的只有关闭连接本身。
-func (c *connection) sendClose(reason string) {
-	env, err := envelope.NewEvent("close-"+c.agentID, methodSessionClose, c.agentID,
-		map[string]string{"reason": reason})
+func (c *connection) sendClose(reason string, fatal bool) {
+	payload := map[string]any{"reason": reason}
+	if fatal {
+		payload["fatal"] = true
+	}
+	env, err := envelope.NewEvent("close-"+c.agentID, methodSessionClose, c.agentID, payload)
 	if err != nil {
 		c.log.Warn("构造关闭通知失败", "err", err)
 		return
 	}
-	if err := c.send(env); err != nil {
-		c.log.Warn("发送关闭通知失败", "err", err)
+	raw, err := json.Marshal(env)
+	if err != nil {
+		c.log.Warn("序列化关闭通知失败", "err", err)
+		return
+	}
+	done := make(chan struct{})
+	item := closeNoticeItem{raw: raw, done: done}
+	select {
+	case c.closeNotice <- item:
+	case <-c.closeCh:
+		return
+	default:
+		// 已有关闭通知在途，不再重复排队。
+		return
+	}
+	// 等待 writeLoop 把关闭通知真正写到 TCP 缓冲再由调用方关闭连接，避免帧未发出就 EOF。
+	timer := time.NewTimer(300 * time.Millisecond)
+	defer timer.Stop()
+	select {
+	case <-done:
+	case <-c.closeCh:
+	case <-timer.C:
 	}
 }
 
@@ -141,6 +171,13 @@ func (c *connection) writeLoop() {
 
 	for {
 		select {
+		case item := <-c.closeNotice:
+			_ = c.ws.SetWriteDeadline(time.Now().Add(writeWait))
+			if err := c.ws.WriteMessage(websocket.TextMessage, item.raw); err != nil {
+				c.log.Warn("写关闭通知失败，断开连接", "err", err)
+			}
+			close(item.done)
+			return
 		case raw := <-c.enqueue:
 			_ = c.ws.SetWriteDeadline(time.Now().Add(writeWait))
 			if err := c.ws.WriteMessage(websocket.TextMessage, raw); err != nil {

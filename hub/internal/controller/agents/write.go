@@ -4,7 +4,9 @@ import (
 	api "arkade/hub/api/agents/v1"
 	service "arkade/hub/internal/service/agents"
 	"arkade/hub/internal/store"
+	"arkade/protocol/envelope"
 	"context"
+	"encoding/json"
 	"strings"
 	"time"
 )
@@ -53,7 +55,10 @@ func (c *Controller) Patch(ctx context.Context, req *api.PatchReq) (*api.PatchRe
 	return &api.PatchRes{Agent: c.mutationView(rec)}, nil
 }
 
-const DeleteAgentCloseReason = "该服务器记录已被管理员移除，连接已断开；如需继续纳管请重新接入"
+const (
+	DeleteAgentCloseReason = "该服务器记录已被管理员移除，连接已断开；如需继续纳管请重新接入"
+	selfUninstallCallWait  = 8 * time.Second
+)
 
 func (c *Controller) Delete(ctx context.Context, req *api.DeleteReq) (*api.DeleteRes, error) {
 	if err := c.requireAdmin(ctx); err != nil {
@@ -62,10 +67,23 @@ func (c *Controller) Delete(ctx context.Context, req *api.DeleteReq) (*api.Delet
 	if err := c.rejectReservedLocal(req.AgentID); err != nil {
 		return nil, err
 	}
+	if _, err := c.d.DB.GetAgent(ctx, req.AgentID); err != nil {
+		return nil, c.storeError(err, "服务器不存在")
+	}
 	before, err := c.d.DB.CountComposeStacks(ctx, req.AgentID)
 	if err != nil {
 		return nil, c.storeError(err, "统计编排数量失败")
 	}
+
+	// 服务器在线时，先通知 Agent 自动卸载自身容器或 K8s 工作负载（仅清理 Agent 自身，
+	// 绝不触碰任何业务容器、镜像或数据卷）。卸载失败不阻断删库流程。
+	wasOnline := c.d.Registry.IsOnline(req.AgentID)
+	var uninstalled bool
+	var uninstallMsg string
+	if wasOnline {
+		uninstalled, uninstallMsg = c.tryUninstallAgent(ctx, req.AgentID)
+	}
+
 	err = c.revoke(ctx, func() error {
 		if err := c.rejectReservedLocal(req.AgentID); err != nil {
 			return err
@@ -82,13 +100,66 @@ func (c *Controller) Delete(ctx context.Context, req *api.DeleteReq) (*api.Delet
 		if err := c.d.DB.PurgeMonitorAgentData(ctx, req.AgentID); err != nil {
 			c.d.Log.Error("删除服务器后清理监控数据失败，将在保留期到期后自动清理", "agent_id", req.AgentID, "err", err)
 		}
-		c.d.Registry.Close(req.AgentID, DeleteAgentCloseReason)
+		c.d.Registry.CloseFatal(req.AgentID, DeleteAgentCloseReason)
 		return nil
 	})
 	if err != nil {
 		return nil, c.revocationError(err, "服务器不存在")
 	}
-	return &api.DeleteRes{Deleted: true, AgentID: req.AgentID, OrphanStacks: before, Message: "服务器记录已删除，机器上的容器未受影响；原有的编排配置仍保留在服务端，重新接入该服务器后可继续使用"}, nil
+
+	msg := buildDeleteMessage(wasOnline, uninstalled, uninstallMsg)
+	return &api.DeleteRes{
+		Deleted:          true,
+		AgentID:          req.AgentID,
+		OrphanStacks:     before,
+		Uninstalled:      uninstalled,
+		UninstallMessage: uninstallMsg,
+		Message:          msg,
+	}, nil
+}
+
+func (c *Controller) tryUninstallAgent(ctx context.Context, agentID string) (bool, string) {
+	callCtx, cancel := context.WithTimeout(ctx, selfUninstallCallWait)
+	defer cancel()
+	raw, cerr := c.d.Registry.Call(callCtx, agentID, envelope.MethodSelfUninstall, envelope.SelfUninstallPayload{
+		Reason: DeleteAgentCloseReason,
+	})
+	if cerr != nil {
+		c.d.Log.Warn("删除服务器前自动卸载 Agent 未完成，将继续移除 Hub 记录", "agent_id", agentID, "code", cerr.Code, "err", cerr.Message)
+		return false, cerr.Message
+	}
+	var res envelope.SelfUninstallResult
+	if err := json.Unmarshal(raw, &res); err != nil {
+		c.d.Log.Warn("解析 Agent 自动卸载回执失败，将继续移除 Hub 记录", "agent_id", agentID, "err", err)
+		return false, "解析 Agent 卸载回执失败"
+	}
+	if !res.Accepted {
+		msg := strings.TrimSpace(res.Message)
+		if msg == "" {
+			msg = "Agent 未接受自动卸载请求"
+		}
+		return false, msg
+	}
+	msg := strings.TrimSpace(res.Message)
+	if msg == "" {
+		msg = "已触发自动卸载 Agent"
+	}
+	return true, msg
+}
+
+func buildDeleteMessage(wasOnline, uninstalled bool, uninstallMsg string) string {
+	switch {
+	case wasOnline && uninstalled:
+		return "服务器记录已删除，并已自动卸载该服务器上的 Arkade Agent（业务容器与数据未受影响）；原有的编排配置仍保留在服务端"
+	case wasOnline:
+		detail := strings.TrimSpace(uninstallMsg)
+		if detail == "" {
+			detail = "Agent 暂不支持自动卸载"
+		}
+		return "服务器记录已删除，但未能自动卸载 Agent（" + detail + "），请按需手动清理；机器上的业务容器未受影响"
+	default:
+		return "服务器记录已删除（当前离线，未自动卸载 Agent）；机器上的业务容器未受影响，若旧 Agent 后续再次启动连接将因凭据失效直接报异常并停止重试"
+	}
 }
 func (c *Controller) Disable(ctx context.Context, req *api.DisableReq) (*api.DisableRes, error) {
 	view, err := c.setDisabled(ctx, req.AgentID, true)

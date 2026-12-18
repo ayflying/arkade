@@ -62,6 +62,11 @@ type session struct {
 	cancelsMu sync.Mutex
 	cancels   map[string]context.CancelFunc
 
+	// fatalCloseMu 保护由 Hub 主动下发的致命关闭原因（如服务器被删除）。
+	// 一旦标记，readLoop 返回后 Agent.Run 会立刻停止重连并以非 0 退出码退出。
+	fatalCloseMu     sync.Mutex
+	fatalCloseReason string
+
 	closeOnce atomic.Bool
 }
 
@@ -188,9 +193,15 @@ func (s *session) readLoop() error {
 	for {
 		var env envelope.Envelope
 		if err := s.conn.ReadJSON(&env); err != nil {
+			if reason := s.getFatalCloseReason(); reason != "" {
+				return &fatalLinkError{reason: reason}
+			}
 			return err
 		}
 		s.handleInbound(&env)
+		if reason := s.getFatalCloseReason(); reason != "" {
+			return &fatalLinkError{reason: reason}
+		}
 	}
 }
 
@@ -238,7 +249,12 @@ func (s *session) handleInbound(env *envelope.Envelope) {
 		// 永远不知道真正原因是"这台机器被管理员禁用了"。
 		// 打印出来，至少日志里能查到明确答案。
 		if env.Method == methodSessionClose {
-			s.agent.log.Error("Hub 主动关闭了连接", "reason", closeReason(env))
+			reason, fatal := parseCloseNotice(env)
+			s.agent.log.Error("Hub 主动关闭了连接", "reason", reason, "fatal", fatal)
+			if fatal {
+				s.setFatalCloseReason(reason)
+				s.close()
+			}
 			return
 		}
 		// 其余情况下 Agent 不向 Hub 发请求，收到 response 属于异常；
@@ -272,13 +288,34 @@ func (s *session) handleCancel(env *envelope.Envelope) {
 // 解析失败时给一句兜底说明而不是空串：日志里出现空的 reason
 // 会让人以为是日志系统丢字段，实际是载荷格式问题，两者要能区分开。
 func closeReason(env *envelope.Envelope) string {
+	reason, _ := parseCloseNotice(env)
+	return reason
+}
+
+// parseCloseNotice 解析 Hub 主动关闭通知中的原因与是否要求停止重试（fatal）。
+func parseCloseNotice(env *envelope.Envelope) (string, bool) {
 	var payload struct {
 		Reason string `json:"reason"`
+		Fatal  bool   `json:"fatal"`
 	}
 	if err := envelope.DecodePayload(env, &payload); err != nil || payload.Reason == "" {
-		return "Hub 未提供关闭原因"
+		return "Hub 未提供关闭原因", payload.Fatal
 	}
-	return payload.Reason
+	return payload.Reason, payload.Fatal
+}
+
+func (s *session) setFatalCloseReason(reason string) {
+	s.fatalCloseMu.Lock()
+	defer s.fatalCloseMu.Unlock()
+	if s.fatalCloseReason == "" {
+		s.fatalCloseReason = reason
+	}
+}
+
+func (s *session) getFatalCloseReason() string {
+	s.fatalCloseMu.Lock()
+	defer s.fatalCloseMu.Unlock()
+	return s.fatalCloseReason
 }
 
 // serveRequest 执行请求并把响应投递回出站队列。

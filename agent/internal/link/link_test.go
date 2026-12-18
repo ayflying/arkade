@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -468,9 +469,10 @@ func TestHandshakeRejectedIsReported(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel()
-	// 握手被拒后应持续重试直到 ctx 取消；Run 返回 nil 而不是崩溃。
-	if err := agent.Run(ctx); err != nil {
-		t.Fatalf("Run 返回错误: %v", err)
+	// 握手返回 CodeUnauthorized（令牌无效/服务器已被删除）后应立即停止重试并返回明确异常。
+	err = agent.Run(ctx)
+	if err == nil || !strings.Contains(err.Error(), "令牌无效") {
+		t.Fatalf("期望返回认证失效错误并停止重试，实际: %v", err)
 	}
 }
 

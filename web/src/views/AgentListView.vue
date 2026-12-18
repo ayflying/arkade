@@ -260,16 +260,16 @@ async function handleDelete(agent: Agent): Promise<void> {
   if (busyId.value !== '') return
   const name = agentDisplayName(agent)
 
+  const isOnline = agent.status === 'online'
   const confirmed = await confirmAction({
     title: `确认移除服务器「${name}」？`,
-    content:
-      '此操作仅从 Arkade 中移除纳管关系，不会删除服务器上的任何容器。\n\n' +
-      '服务器上正在运行的容器、镜像、网络与数据卷都保持不变，' +
-      'Agent 也会继续在服务器上运行。\n\n' +
-      '⚠️ 关于删除后是否会重新出现：用专属密钥接入的服务器，密钥会随删除一起失效，' +
-      '一般不会自己回来；用旧共享密钥接入的 Agent 断开后可能重新注册并再次出现在列表里。\n\n' +
-      '如果你想让这台服务器不再接入 Arkade，请改用「禁用」——它对两种情况都有效。',
-    positiveText: '移除纳管',
+    content: isOnline
+      ? '此操作会从 Arkade 移除该服务器，并自动卸载该服务器上的 Arkade Agent（仅删除 Agent 自身容器或工作负载）。\n\n' +
+        '服务器上正在运行的业务容器、镜像、网络与数据卷都保持不变，原有的编排配置也会保留在 Hub 服务端。'
+      : '此操作会从 Arkade 移除该服务器，不会删除服务器上的任何业务容器、镜像、网络与数据卷。\n\n' +
+        '由于该服务器当前离线，不会自动卸载机器上的旧 Agent；若旧 Agent 后续再次启动连接，将因凭据失效直接报异常并停止重试。\n\n' +
+        '如果只是想临时暂停纳管，可以改用「禁用」。',
+    positiveText: isOnline ? '移除并卸载 Agent' : '移除纳管',
     negativeText: '取消',
     danger: true
   })

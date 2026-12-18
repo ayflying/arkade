@@ -119,6 +119,12 @@ func (a *Agent) Run(ctx context.Context) error {
 			// 上层主动停止（SIGTERM / Ctrl+C），本次不会是运维关心的异常。
 			return nil
 		}
+		if isFatalLinkError(err) {
+			// 凭据已失效或服务器已被 Hub 移除：不可自行恢复，立即以异常状态退出，
+			// 不再无休止退避重试刷 Hub 日志。
+			a.log.Error("连接因认证失效或服务器已被移除而终止，已停止重试", "error", err)
+			return err
+		}
 
 		if a.takeStable() {
 			// 上次握手成功过，说明之前的连接是"活着然后断开"，而不是"一直连不上"。
@@ -145,13 +151,22 @@ func (a *Agent) Run(ctx context.Context) error {
 func (a *Agent) runOnce() error {
 	conn, resp, err := a.dialer.dial(a.ctx)
 	if err != nil {
-		// 握手失败时给出可读原因：401/403 多半是 token 错，404 多半是路径错。
+		if isFatalLinkError(err) {
+			return err
+		}
+		// 握手失败时给出可读原因：401 说明服务器已被删除或密钥失效，直接按致命异常中止重试。
 		detail := ""
 		if resp != nil {
-			detail = fmt.Sprintf("（HTTP %d）", resp.StatusCode)
+			status := resp.StatusCode
 			if resp.Body != nil {
 				_ = resp.Body.Close()
 			}
+			if status == 401 {
+				return &fatalLinkError{
+					reason: "Hub 拒绝认证（HTTP 401）：该服务器记录可能已被删除或接入密钥已失效，请重新接入或清理当前 Agent",
+				}
+			}
+			detail = fmt.Sprintf("（HTTP %d）", status)
 		}
 		return fmt.Errorf("连接 Hub 失败%s: %w", detail, err)
 	}
@@ -217,8 +232,11 @@ func (a *Agent) handshake(sess *session) error {
 			continue
 		}
 		if env.Error != nil {
-			// 认证失败、版本不兼容等都在这里返回，外层会按退避策略重试，
-			// 但日志里必须说清楚，运维才知道该去改什么。
+			// 认证失效说明服务器记录已被删除或凭据被撤销，停止重连并显式报异常。
+			if env.Error.Code == envelope.CodeUnauthorized {
+				return &fatalLinkError{reason: fmt.Sprintf("Hub 拒绝握手（认证失效）: %s", env.Error.Error())}
+			}
+			// 其他错误（如版本不兼容、临时禁用）记清日志后交由外层按退避策略处理。
 			return fmt.Errorf("Hub 拒绝握手: %s", env.Error.Error())
 		}
 		var ack envelope.HelloAckPayload
@@ -497,4 +515,17 @@ func isCloseError(err error) bool {
 		websocket.CloseNormalClosure,
 		websocket.CloseGoingAway,
 		websocket.CloseNoStatusReceived)
+}
+
+// fatalLinkError 表示不可恢复的连接错误（如服务器已被删除、接入密钥已失效），
+// Agent.Run 收到后必须立即停止重试并以非 0 退出码退出，让容器/Pod 明确呈现异常状态。
+type fatalLinkError struct {
+	reason string
+}
+
+func (e *fatalLinkError) Error() string { return e.reason }
+
+func isFatalLinkError(err error) bool {
+	var target *fatalLinkError
+	return errors.As(err, &target)
 }

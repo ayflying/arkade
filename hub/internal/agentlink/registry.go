@@ -185,6 +185,15 @@ func (r *Registry) Status(agentID, dbStatus string) string {
 //
 // 找不到连接时什么都不做——这是正常情况（Agent 本来就没连）。
 func (r *Registry) Close(agentID, reason string) {
+	r.closeWithFatal(agentID, reason, false)
+}
+
+// CloseFatal 主动断开指定 Agent 的连接并告知对端停止重试（用于管理员删除服务器）。
+func (r *Registry) CloseFatal(agentID, reason string) {
+	r.closeWithFatal(agentID, reason, true)
+}
+
+func (r *Registry) closeWithFatal(agentID, reason string, fatal bool) {
 	r.mu.Lock()
 	c := r.conns[agentID]
 	if local := r.locals[agentID]; local != nil {
@@ -196,10 +205,10 @@ func (r *Registry) Close(agentID, reason string) {
 	if c == nil {
 		return
 	}
-	c.log.Info("管理员操作导致连接关闭", "reason", reason)
+	c.log.Info("管理员操作导致连接关闭", "reason", reason, "fatal", fatal)
 	// 先把原因发给对端，再关连接。
 	// 顺序很重要：先关的话对方只能看到"连接断了"，拿不到原因。
-	c.sendClose(reason)
+	c.sendClose(reason, fatal)
 	c.close()
 }
 

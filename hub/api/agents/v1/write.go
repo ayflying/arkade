@@ -18,10 +18,12 @@ type DeleteReq struct {
 	AgentID string `json:"-" in:"path"`
 }
 type DeleteRes struct {
-	Deleted      bool   `json:"deleted"`
-	AgentID      string `json:"agent_id"`
-	OrphanStacks int    `json:"orphan_stacks"`
-	Message      string `json:"message"`
+	Deleted          bool   `json:"deleted"`
+	AgentID          string `json:"agent_id"`
+	OrphanStacks     int    `json:"orphan_stacks"`
+	Uninstalled      bool   `json:"uninstalled"`
+	UninstallMessage string `json:"uninstall_message,omitempty"`
+	Message          string `json:"message"`
 }
 type DisableReq struct {
 	g.Meta  `path:"/api/agents/{agentID}/disable" method:"post" tags:"Agents" summary:"禁用服务器"`
