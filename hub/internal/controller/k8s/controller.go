@@ -9,6 +9,7 @@ import (
 
 	"arkade/hub/internal/agentlink"
 	"arkade/hub/internal/controller"
+	"arkade/hub/internal/httpwire"
 	"arkade/hub/internal/store"
 )
 
@@ -57,4 +58,17 @@ func requireNSAndName(ns, name string) (string, string, error) {
 		return "", "", controller.Failure("bad_request", "命名空间与资源名称不能为空")
 	}
 	return ns, name, nil
+}
+
+// decodeJSON 从 bindNativeModule 隐藏的原始请求体恢复并严格解码 JSON。
+// 与 stacks/resources 等原生控制器保持同一约定，避免 GoFrame 跳过 body 绑定导致字段全为空。
+func decodeJSON[T any](ctx context.Context, out *T) error {
+	r := httpwire.RestoreRawBody(ctx)
+	if r == nil {
+		return controller.Failure("bad_request", "请求格式错误: EOF")
+	}
+	if err := httpwire.DecodeJSON(r, out); err != nil {
+		return controller.Failure("bad_request", "请求格式错误: "+err.Error())
+	}
+	return nil
 }

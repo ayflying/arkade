@@ -14,12 +14,15 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"time"
 
 	api "arkade/hub/api/agents/v1"
 	"arkade/hub/internal/controller"
+	"arkade/hub/internal/httpwire"
 	"arkade/protocol/envelope"
 )
 
@@ -49,8 +52,23 @@ func (c *Controller) SelfUpdate(ctx context.Context, req *api.SelfUpdateReq) (*a
 		}
 	}
 
+	force := req.Force
+	if rawReq := httpwire.RestoreRawBody(ctx); rawReq != nil && rawReq.Body != nil {
+		var body struct {
+			Force bool `json:"force"`
+		}
+		if derr := httpwire.DecodeJSON(rawReq, &body); derr != nil {
+			// 允许无请求体（EOF）的普通自更新 POST；仅在传了非法 JSON 时报 400。
+			if !errors.Is(derr, io.EOF) {
+				return nil, badRequest("请求格式错误: " + derr.Error())
+			}
+		} else {
+			force = body.Force
+		}
+	}
+
 	requestID := newSelfUpdateRequestID()
-	payload := envelope.SelfUpdatePayload{RequestID: requestID, Force: req.Force}
+	payload := envelope.SelfUpdatePayload{RequestID: requestID, Force: force}
 	if c.d.Registry.IsLocal(req.AgentID) {
 		// 先让本机执行器确认自身项目；不能相信浏览器提供的项目名，
 		// 也不把 Hub 保存的 .env 发给任何远程 Agent。
