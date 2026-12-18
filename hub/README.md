@@ -1,6 +1,6 @@
 # Arkade Hub（主程序）
 
-控制面服务。负责 Web 界面、用户鉴权、Agent 连接管理、容器操作下发。**不直连任何 Docker 守护进程**（架构红线，见 `docs/01-architecture.md`）。
+控制面服务。负责 Web 界面、用户与用户组鉴权、OIDC 单点登录、远程 Agent 连接与编排调度、容器与主机监控告警、OTLP/HTTP 遥测、镜像仓库统一凭据、Kubernetes / K3s 管理及按用户隔离的 MCP 服务；同时默认在进程内复用 `agent/embedded` 包提供本机执行面（可通过 `LOCAL_ENABLED=false` 关闭，回归纯控制面模式）。
 
 ## 当前数据库与运行方式
 

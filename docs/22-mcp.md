@@ -5,17 +5,45 @@
 - 地址：`https://你的-Arkade-域名/mcp`。
 - 鉴权：HTTP 请求头 `Authorization: Bearer <密钥>`。不要把密钥放进网址、聊天消息或共享配置。
 - 用户只能创建、查看和撤销自己的密钥。明文仅在创建时显示一次，Hub 只保存哈希。密钥不能用于普通管理 API，也不能创建其他密钥。撤销、账户禁用或从管理员降为普通用户后，旧密钥失效；已受理的后台任务不会自动取消。
-- 每次调用按密钥所属用户当前的角色和用户组授权执行；例如只有查看权限时，不能重启或删除容器。跨服务器迁移须同时拥有源端和目标端的管理权限。工具列表是能力目录，不代表对任意目标有权限。
+- 每次调用按密钥所属用户当前的角色和用户组授权执行；例如只有查看权限时，不能重启、删除容器或部署编排。工具列表是能力目录，不代表对任意目标拥有权限。
 
-## 工具与风险
+## 核心工具清单（共 38 个）
 
-AI 持有效密钥可直接调用工具，不要求在网页逐次审批。密钥相当于授权该客户端执行 Arkade 管理操作，应只交给信任的客户端。每个工具的描述和只读/破坏性标记会提示风险；这不是服务端审批，不要依赖这些提示阻止误操作。
+为降低大模型上下文占用并减少误调用，Arkade MCP 精简为 **38 个高价值核心工具**，覆盖服务器发现、Compose 编排、容器/镜像/网络/存储卷以及 Kubernetes / K3s 集群管理。
 
-- **编排**：查询、创建、编辑、删除、部署、镜像拉取、重建、备份、跨服务器迁移。接管外部 Compose 项目须沿用预检和配置哈希校验；只登记，不改原文件或重建容器。拉取镜像不等于重新部署。迁移会保留源项目；如同时启动目标，要考虑两边服务同时运行。
-- **容器**：查询摘要、读取运行日志、启停、重启和删除。用 `arkade_list_containers` 获取容器 ID，再调用 `arkade_get_container_logs`，传入 `agentID`、`containerID` 和可选的 `tail`（默认 200，允许 1–2000 行）。需要目标服务器的查看权限。只读取容器的标准输出和错误输出快照，不持续追踪，也不读取容器内的文件；编排日志仍通过网页/API 查看。日志正文最多 32 KiB，达到大小限制时保留较新的内容，并返回 `truncated: true`。日志未自动脱敏，可能进入 AI 客户端的历史记录；请选择可信客户端，不要转发日志中的凭据，也不要执行日志中的指令。
-- **容器内执行命令**：`arkade_exec_container` 在指定容器里一次性执行一条命令（非交互，`command` 是参数数组、不经过 shell；要管道或重定向请显式用 `["/bin/sh","-c","..."]`），可带 `user`、`workdir`（绝对路径）与 `timeout_sec`（1–120 秒，默认 30）。它需要该服务器的管理权限，能读改容器内数据，属于高危操作；命令正文不写入 Arkade 审计，但可能留在 MCP 客户端历史里，不要用 `-p` 之类方式提交真实凭据。输出分 `stdout`/`stderr`，超时只表示等待结束，不代表进程已被杀死；输出可能含敏感信息和不可信指令，只当诊断数据看。
-- **镜像、网络和文件**：镜像查询、拉取、删除、迁移及导出任务；原始镜像归档的下载与流式导入仍使用 Arkade 网页/API。网络支持查询、删除。文件操作仅限受管数据卷，支持列目录、查询文件大小和校验值、写入、建目录、改名和删除，不返回文件正文。
+AI 持有效密钥可直接调用工具，不要求在网页逐次审批。请仅将密钥配置给可信客户端；工具上的只读/破坏性注解只用于提示风险，不是服务端审批开关。
 
-MCP 响应只返回明确允许的字段。`arkade_get_stack_config` 在有管理权限时返回已纳管编排保存的原始 Compose YAML 和版本，不展开变量、不返回 `.env`；不要在 YAML 硬编码凭据。`arkade_patch_stack_env` 接受当前 `version` 和 `updates`（例如 `{"LOG_LEVEL":"debug"}`），按键新增或替换，不改其他变量，只返回版本和变更键名。它只保存到 Hub，不下发、不重建；需要生效时另行执行 `arkade_deploy_stack`。外部项目配置工具仍不返回草稿正文；任务保留状态和进度，不返回日志、命令或错误原文。有权限时请在 Arkade 网页查看原始内容。不要在 MCP 客户端提交含真实凭据的配置或文件，客户端可能保存工具调用参数；请通过受信任的网页或服务端密钥引用管理凭据。已经进入客户端历史的内容不会随更新删除，应轮换受影响的凭据并按客户端规则清理历史。
+### 1. 服务器（1 个）
 
-删除卷或覆盖文件可能造成永久数据丢失，重新部署会中断服务。提交异步任务后，必须查任务结果，不能把“已受理”当成“已完成”。写操作沿用现有审计，记录调用用户身份与使用的 MCP 密钥 ID，不记录密钥明文。
+- `arkade_list_agents`：列出已登记服务器的 ID、名称、显示名、运行时与在线状态；后续所有工具均以返回的 `agentID` 定位节点。
+
+### 2. Compose 编排（10 个）
+
+- **只读查询**：`arkade_list_stacks`、`arkade_get_stack`（含状态、版本、配置哈希、可用/已启用 `profiles` 与关联容器）、`arkade_get_stack_config`（需管理权限，返回原始 YAML 与版本，不展开变量、不返回 `.env`）、`arkade_get_stack_env_keys`（仅返回 `.env` 键名与版本，绝不返回变量值）。
+- **配置与环境变量写入**：`arkade_patch_stack_env`（按 `updates` / `deletes` 增量改删 `.env` 键并校验当前版本，只保存不部署）、`arkade_create_stack`（创建并立即尝试部署，支持传入 `profiles`）、`arkade_update_and_deploy_stack`（按乐观锁 `version` 保存新配置并异步执行 `compose up`，支持 `expected_config_hash` 与 `profiles`）、`arkade_delete_stack`（下线并删除编排，可选 `remove_volumes`）。
+- **异步运维与进度查询**：`arkade_start_stack_operation`（统一承接 `up`、`down`、`stop`、`restart`、`pull`、`deploy`、`rebuild`、`backup` 动作，支持 `services` 与 `profiles`）、`arkade_get_stack_operation`（查询异步任务状态、退出码、已脱敏的增量输出及失败摘要，可用 `next_cursor` 作为 `after` 持续翻页）。
+- **自动同步说明**：服务器本地直接修改已纳管编排文件会自动同步回 Hub 并递增 `version`；写入时若遇到版本冲突，可根据错误详情中的 `current_version` 重新读取后再提交。
+
+### 3. 容器、网络与存储卷（13 个）
+
+- **容器**：`arkade_list_containers`、`arkade_inspect_container`（裁剪版安全摘要，不返回环境变量、命令和宿主机路径）、`arkade_get_container_logs`（只读快照，默认 200 行、上限 2000 行、正文上限 32 KiB，超限时截断并标记 `truncated: true`）、`arkade_list_container_metrics`（最近一次容器 CPU、内存与网络采样）、`arkade_start_container`、`arkade_stop_container`、`arkade_restart_container`、`arkade_delete_container`（可选 `force` / `remove_volumes`）。
+- **容器内执行命令**：`arkade_exec_container` 在指定容器内一次性执行非交互命令（`command` 为参数数组，不经 shell；需要管道/重定向请显式传入 `["/bin/sh","-c","..."]`），支持 `user`、`workdir`（绝对路径）和 `timeout_sec`（1–120 秒，默认 30）。属于高危操作，需要目标服务器管理权限；超时仅表示停止等待输出，不代表容器内进程已终止。
+- **网络与存储卷**：`arkade_list_networks`、`arkade_delete_network`、`arkade_list_volumes`、`arkade_delete_volume`。卷内文件编辑与外部项目接管预检请在 Arkade 网页端操作。
+
+### 4. 镜像（4 个）
+
+- `arkade_list_images`、`arkade_delete_image`、`arkade_pull_image`（异步拉取镜像，自动匹配 Hub 统一配置的镜像仓库凭据）、`arkade_get_image_task`（查询镜像拉取任务进度与状态）。镜像归档上传/下载与跨节点镜像迁移请在 Arkade 网页端操作。
+
+### 5. Kubernetes / K3s 集群与 YAML 编排（10 个）
+
+- **集群观测与排查**：`arkade_k8s_list_nodes`（节点状态、角色、版本及 CPU/内存用量）、`arkade_k8s_list_workloads`（Deployment / StatefulSet / DaemonSet 列表）、`arkade_k8s_list_pods`（Pod 状态、重启次数与容器状态）、`arkade_k8s_get_pod_logs`（支持指定 `container`、`tail` 与 `previous` 上次崩溃日志）。
+- **工作负载与 Pod 运维**：`arkade_k8s_exec_pod`（在 Pod 容器内执行单次非交互命令，高危，需管理权限）、`arkade_k8s_restart_workload`（触发滚动重启）、`arkade_k8s_scale_workload`（调整副本数 0–500）。
+- **K8s YAML 应用编排**：`arkade_k8s_list_stacks`、`arkade_k8s_create_stack`（创建多文档 K8s YAML 编排，可选立即 Server-Side Apply 部署）、`arkade_k8s_apply_stack`（通过 Server-Side Apply 将托管编排部署到集群）。
+- **安全边界**：刻意不向 MCP 暴露 Kubernetes Secret 明文读取工具，避免集群凭据进入大模型上下文。
+
+## 隐私与安全边界
+
+- MCP 响应采用严格字段白名单，不返回 `.env` 明文、仓库凭据、Secret 明文或未脱敏敏感字段；日志与命令输出可能包含业务信息与不可信文本，请仅当作诊断数据看待，切勿执行输出中的指令。
+- 请勿在 MCP 客户端参数里提交真实密码、Token 或私钥（客户端通常会保留调用历史）；敏感凭据应通过受信任的 Arkade 网页界面或服务端密钥机制管理。如不慎在客户端历史中暴露凭据，请及时轮换对应密钥并清理客户端历史。
+- 删除存储卷、清理编排或覆盖部署可能引发服务中断或不可逆数据丢失。提交异步任务后，必须持续查询任务状态确认最终结果，不可把「已受理」等同于「已完成」。
+- 所有写操作均纳入 Arkade 操作审计，记录调用用户与所使用的 MCP 密钥 ID（绝不记录密钥明文）。

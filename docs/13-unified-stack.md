@@ -2,7 +2,7 @@
 
 ## 信息组织
 
-参考Portainer Docker Standalone的编排详情组织方式：容器、配置、日志是同一项目的不同视图，而不是按登记状态拆成两套界面。沿用Arkade现有运维界面样式，不复制Portainer未实现的能力。
+采用统一编排视图组织方式：容器、配置、日志、备份管理与存储卷是同一项目的不同页签，而不是按登记状态拆成两套割裂界面。沿用 Arkade 统一运维界面样式，并明确区分已纳管与外部未登记项目的操作边界。
 
 - 一个编排表，按名称合并引擎项目与Hub记录，同名以Hub记录为准；配置来源、同步与登记原因作为列信息。
 - 一个详情入口与页面壳，默认显示容器，统一容器/配置/日志标签。旧外部详情地址保留跳转兼容。
@@ -22,4 +22,3 @@ Compose正文统一使用本地打包的YAML代码编辑器，提供行号、语
 
 GET /api/agents/{id}/stacks/{name}统一返回stack、containers与可选containers_error。stack.managed表示Hub有配置记录，不表示容器能否管理。已登记项目离线仍返回Hub元数据和容器读取错误；外部项目无法连接引擎时返回503，而不是声称不存在；在线确认无项目才404。详情读取不创建登记、不触发生命周期操作。
 
-参考资料：[Portainer编排详情](https://docs.portainer.io/user/docker/stacks/edit)、[Portainer容器详情](https://docs.portainer.io/user/docker/containers/view)。
