@@ -32,6 +32,7 @@ import { useCurrentAgent } from '@/composables/useCurrentAgent'
 import { SIDER_WIDTH_COLLAPSED, SIDER_WIDTH_EXPANDED, useResponsive } from '@/composables/useResponsive'
 import { resolveActiveMenuKey } from '@/layouts/menuConfig'
 import { useAuthStore } from '@/stores/auth'
+import { agentDisplayName } from '@/utils/agentDisplay'
 import { toastError } from '@/utils/feedback'
 
 const auth = useAuthStore()
@@ -176,7 +177,7 @@ async function handleLogout(): Promise<void> {
         <site-menu
           :active-key="activeMenuKey"
           :agent-id="agentId"
-          :agent-name="agent?.name ?? ''"
+          :agent-name="agentDisplayName(agent)"
           :agent-runtime="agent?.runtime ?? ''"
           :collapsed="sidebarCollapsed"
         />
@@ -255,7 +256,7 @@ async function handleLogout(): Promise<void> {
     v-model:show="drawerVisible"
     :active-key="activeMenuKey"
     :agent-id="agentId"
-    :agent-name="agent?.name ?? ''"
+    :agent-name="agentDisplayName(agent)"
     :agent-runtime="agent?.runtime ?? ''"
     :user-name="auth.displayName"
     :logging-out="loggingOut"

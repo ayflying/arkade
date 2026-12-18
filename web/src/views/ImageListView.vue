@@ -50,6 +50,7 @@ import { useAgentsStore } from '@/stores/agents'
 import type { ImageInfo } from '@/types/resource'
 import type { ImageTask } from '@/types/imageTask'
 import { CAP_IMAGE_TAG, capabilityBlockReason } from '@/utils/agentCapabilities'
+import { agentDisplayName } from '@/utils/agentDisplay'
 import { confirmAction } from '@/utils/confirm'
 import { formatAbsoluteTime, formatRelativeTime } from '@/utils/formatTime'
 import { formatBytes, shortImageId } from '@/utils/formatSize'
@@ -236,7 +237,7 @@ const imageTasks = useImageTasks(() => agentId.value)
 const agentNames = computed<Record<string, string>>(() => {
   const map: Record<string, string> = {}
   for (const agent of agentsStore.agents) {
-    map[agent.id] = agent.name
+    map[agent.id] = agentDisplayName(agent)
   }
   return map
 })

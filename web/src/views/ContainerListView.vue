@@ -38,6 +38,7 @@ import { usePolling } from '@/composables/usePolling'
 import { useAgentsStore } from '@/stores/agents'
 import type { Container } from '@/types/container'
 import { canRestartContainer, canStartContainer, canStopContainer, isAgentOnline } from '@/utils/agentAction'
+import { agentDisplayName } from '@/utils/agentDisplay'
 import { confirmAction, confirmWithOption } from '@/utils/confirm'
 import { toastError, toastSuccess, toastWarning } from '@/utils/feedback'
 import { formatAbsoluteTime, formatRelativeTime } from '@/utils/formatTime'
@@ -90,8 +91,8 @@ function renderMetricCell(row: Container, group: 'resources' | 'network') {
   })
 }
 
-/** 页面标题：优先服务器名称，未知时退回 id */
-const title = computed(() => agent.value?.name ?? agentId.value)
+/** 页面标题：优先服务器显示名（display_name → name），未知时退回 id */
+const title = computed(() => (agent.value ? agentDisplayName(agent.value) : agentId.value))
 
 /* ───────────────────────── 模糊搜索 ───────────────────────── */
 

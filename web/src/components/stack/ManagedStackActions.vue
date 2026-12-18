@@ -33,6 +33,7 @@ import type { StackOperationAction } from '@/types/stackOperationTask'
 import { STACK_OPERATION_ACTIONS, STACK_OPERATION_META } from '@/types/stackOperationTask'
 import type { StackMigrateTarget } from '@/types/stackMigrate'
 import { unmanageStack } from '@/api/stacks'
+import { agentDisplayName } from '@/utils/agentDisplay'
 import { confirmAction, confirmWithOption } from '@/utils/confirm'
 import { toastError, toastSuccess, toastWarning } from '@/utils/feedback'
 import { useAgentsStore } from '@/stores/agents'
@@ -216,7 +217,7 @@ const agentsStore = useAgentsStore()
 const migrateTargets = computed<StackMigrateTarget[]>(() =>
   agentsStore.agents.map((a) => ({
     id: a.id,
-    name: a.name,
+    name: agentDisplayName(a),
     online: a.status === 'online' && a.disabled !== true
   }))
 )

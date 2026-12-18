@@ -34,6 +34,7 @@ import { useRoute } from 'vue-router'
 import { useAgentsStore } from '@/stores/agents'
 import { useAgentStatusSync } from '@/composables/useAgentStatusSync'
 import type { Agent } from '@/types/agent'
+import { agentDisplayName } from '@/utils/agentDisplay'
 
 export interface UseCurrentAgentReturn {
   /** 当前服务器 id；未选中时为 null */
@@ -77,7 +78,9 @@ export function useCurrentAgent(): UseCurrentAgentReturn {
     agentId.value === null ? undefined : agentsStore.findById(agentId.value)
   )
 
-  const displayName = computed<string>(() => agent.value?.name ?? agentId.value ?? '服务器')
+  const displayName = computed<string>(() =>
+    agent.value ? agentDisplayName(agent.value) : (agentId.value ?? '服务器')
+  )
 
   const isOnline = computed<boolean>(() => agent.value?.status === 'online')
 

@@ -228,13 +228,14 @@ function groupLabelTitle(options, key) {
   )
 
   check(
-    '接线: AppLayout 的侧边菜单传 agent-name',
-    /<site-menu[\s\S]{0,220}?agent-name="agent\?\.name \?\? ''"/.test(layout),
-    '不传名字就退回显示 id'
+    '接线: AppLayout 的侧边菜单传 agentDisplayName(agent)',
+    /<site-menu[\s\S]{0,220}?agent-name="agentDisplayName\(agent\)"/.test(layout),
+    '改名（display_name）后侧边栏必须同步展示新显示名'
   )
   check(
-    '接线: AppLayout 的移动抽屉传 agent-name',
-    /<mobile-menu-drawer[\s\S]{0,260}?agent-name="agent\?\.name \?\? ''"/.test(layout)
+    '接线: AppLayout 的移动抽屉传 agentDisplayName(agent)',
+    /<mobile-menu-drawer[\s\S]{0,260}?agent-name="agentDisplayName\(agent\)"/.test(layout),
+    '改名（display_name）后移动抽屉必须同步展示新显示名'
   )
   check(
     '接线: MobileMenuDrawer 把名字转给 SiteMenu',
@@ -268,6 +269,11 @@ function groupLabelTitle(options, key) {
   check(
     '来源: id 为空时不返回服务器',
     /agentId\.value === null \? undefined/.test(hook)
+  )
+  check(
+    '来源: displayName 优先使用 agentDisplayName（兼容改名后的 display_name）',
+    /agentDisplayName\(agent\.value\)/.test(hook),
+    '顶部面包屑和页面副标题必须优先展示改名后的 display_name'
   )
 }
 
