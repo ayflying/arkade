@@ -519,6 +519,60 @@ func TestEnqueueBackpressure(t *testing.T) {
 	}
 }
 
+type k8sTestRuntime struct {
+	testRuntime
+}
+
+func (k8sTestRuntime) Info(context.Context) (runtime.Info, error) {
+	return runtime.Info{Kind: runtime.KindKubernetes, Version: "v1.37.4+k3s1"}, nil
+}
+
+// TestPushSnapshotSkipsKubernetesAndUnsupported 验证 K8s 运行时或未注册 container.list 时
+// 跳过 Docker 容器全量快照而不导致断线重连死循环。
+func TestPushSnapshotSkipsKubernetesAndUnsupported(t *testing.T) {
+	sess := &session{out: make(chan *envelope.Envelope, 4)}
+
+	// 1. Kubernetes 运行时直接跳过，不调用 container.list。
+	var dispatched bool
+	k8sAgent, err := New(Options{
+		HubURL:  "http://127.0.0.1:18080",
+		Token:   "tok",
+		Runtime: k8sTestRuntime{},
+		Dispatch: func(_ context.Context, req *envelope.Envelope) *envelope.Envelope {
+			dispatched = true
+			return envelope.NewErrorResponse(req, envelope.NewError(envelope.CodeUnsupported, "unsupported"))
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := k8sAgent.pushSnapshot(sess); err != nil {
+		t.Fatalf("Kubernetes 运行时不应因跳过快照报错: %v", err)
+	}
+	if dispatched || len(sess.out) != 0 {
+		t.Fatalf("Kubernetes 运行时不应分发 container.list 或发送快照: dispatched=%v queued=%d", dispatched, len(sess.out))
+	}
+
+	// 2. 其他未注册 container.list 返回 unsupported 的运行时也安全跳过。
+	unsupportedAgent, err := New(Options{
+		HubURL:  "http://127.0.0.1:18080",
+		Token:   "tok",
+		Runtime: testRuntime{},
+		Dispatch: func(_ context.Context, req *envelope.Envelope) *envelope.Envelope {
+			return envelope.NewErrorResponse(req, envelope.NewError(envelope.CodeUnsupported, "unsupported"))
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := unsupportedAgent.pushSnapshot(sess); err != nil {
+		t.Fatalf("unsupported container.list 不应中断会话: %v", err)
+	}
+	if len(sess.out) != 0 {
+		t.Fatalf("unsupported 跳过后不应入队快照: queued=%d", len(sess.out))
+	}
+}
+
 // readFile 与 jsonTrim 是测试用的极小工具，避免为了读一个文件引入更多 import。
 func readFile(path string) (string, error) {
 	b, err := os.ReadFile(path)

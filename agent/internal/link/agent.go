@@ -360,6 +360,14 @@ const heartbeatQueryTimeout = 5 * time.Second
 // 已经更新的 agent_id 构造请求——否则 ContainerListResult 里的 agent_id
 // 会停留在握手前的空值，Hub 无法把快照对到具体 Agent 上（联调时实际踩到过）。
 func (a *Agent) pushSnapshot(sess *session) error {
+	// Kubernetes 运行时没有 Docker 容器列表语义（由独立的 k8s.* 协议查询集群资源），
+	// 不应因为未注册 container.list 而中断会话进入重连死循环。
+	if a.opts.Runtime != nil {
+		if info, err := a.opts.Runtime.Info(context.Background()); err == nil && info.Kind == runtime.KindKubernetes {
+			a.log.Debug("Kubernetes 运行时跳过 Docker 容器全量快照上报", "agent_id", a.AgentID())
+			return nil
+		}
+	}
 	req, err := envelope.NewRequest(newMessageID(), envelope.MethodContainerList, a.target(), nil)
 	if err != nil {
 		return err
@@ -369,6 +377,10 @@ func (a *Agent) pushSnapshot(sess *session) error {
 		return errors.New("本地分发未返回结果")
 	}
 	if resp.Error != nil {
+		if resp.Error.Code == envelope.CodeUnsupported {
+			a.log.Debug("当前运行时未注册容器列表方法，跳过全量快照上报", "agent_id", a.AgentID())
+			return nil
+		}
 		return fmt.Errorf("%s", resp.Error.Error())
 	}
 
