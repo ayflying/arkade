@@ -401,6 +401,8 @@ const config = read('src/composables/useManagedStackConfig.ts')
     '勾选不可丢'
   )
   check('入口: 确认结果传给弹窗', /:remove-volumes="removeVolumes"/.test(actions))
+  check('入口: 未同步且远端为空时先确认解除纳管，不弹删卷选项',
+    /async function handleRemove\(\)[\s\S]*?if \(props.unsynced && props.emptyRemote\) return handleUnmanage\(true\)[\s\S]*?confirmWithOption\(/.test(actions))
   check(
     '入口: 确认后立即开始（不再点第二次）',
     /openModal\(action, true\)/.test(actions) && /autoStart/.test(actions),

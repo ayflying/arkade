@@ -87,7 +87,8 @@ function back() { void router.push({ name: 'agent-stacks', params: { id: agentId
             <n-button size="tiny" :loading="adoptRetry.retrying.value" @click="adoptRetry.retry()">重新扫描</n-button>
           </div>
         </n-alert>
-        <managed-stack-actions v-if="managed" :key="projectKey" :agent-id="agentId ?? ''" :stack-name="stackName" :online="isOnline" :busy="state === 'busy'" :unsynced="managed.synced_at === 0" @changed="detail.load" />
+        <managed-stack-actions v-if="managed" :key="projectKey" :agent-id="agentId ?? ''" :stack-name="stackName" :online="isOnline" :busy="state === 'busy'" :unsynced="managed.synced_at === 0"
+          :empty-remote="managed.total === 0 && !managed.remote_hash" @changed="detail.load" />
       </section>
       <section class="stack-detail__content">
         <n-tabs v-model:value="activeTab" type="line" :on-before-leave="handleBeforeTabLeave">

@@ -44,6 +44,7 @@ const props = defineProps<{
   online: boolean
   busy: boolean
   unsynced: boolean
+  emptyRemote: boolean
 }>()
 const emit = defineEmits<{ changed: []; removed: [] }>()
 
@@ -148,6 +149,9 @@ async function handleAction(action: StackOperationAction): Promise<void> {
  */
 async function handleRemove(): Promise<void> {
   if (disabledFor('remove')) return
+  // 未下发时 Agent 无文件可执行 down。仅在没有远端配置和容器迹象时
+  // 引导解除纳管，不能把普通删除超时当成可直接清理记录的依据。
+  if (props.unsynced && props.emptyRemote) return handleUnmanage(true)
   running.value = true
   try {
     const meta = STACK_OPERATION_META.remove
@@ -282,17 +286,17 @@ function unmanageHint(): string {
   return '仅从 Arkade 移出纳管记录并停止自动接管，不会停止或删除任何运行中的容器和数据卷'
 }
 
-async function handleUnmanage(): Promise<void> {
+async function handleUnmanage(fromRemove = false): Promise<void> {
   if (unmanageDisabled.value) return
   running.value = true
   try {
     const ok = await confirmAction({
-      title: '确认解除纳管？',
+      title: fromRemove ? '编排尚未同步，确认只删除纳管记录？' : '确认解除纳管？',
       content:
         `将把「${props.stackName}」从 Arkade 纳管列表中移出，并标记为不再自动重新接管。\n\n` +
         '此操作不会停止、重启或删除任何运行中的容器、网络或数据卷。',
-      positiveText: '解除纳管',
-      danger: false
+      positiveText: fromRemove ? '删除纳管记录' : '解除纳管',
+      danger: fromRemove
     })
     if (!ok || !alive) return
     const res = await unmanageStack(props.agentId, props.stackName)
@@ -342,7 +346,7 @@ async function handleUnmanage(): Promise<void> {
       secondary
       :disabled="unmanageDisabled"
       :title="unmanageHint()"
-      @click="handleUnmanage"
+      @click="handleUnmanage()"
     >
       解除纳管
     </n-button>
