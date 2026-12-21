@@ -22,8 +22,12 @@ const emit = defineEmits<{
 
 <template>
   <div class="brand" :class="{ 'brand--collapsed': collapsed }">
-    <router-link to="/overview" class="brand__link" @click="emit('navigate')">
-      <img src="/favicon.svg" alt="Arkade 图标" class="brand__logo" />
+    <router-link to="/overview" class="brand__link" aria-label="Arkade 首页" @click="emit('navigate')">
+      <svg class="brand__logo" viewBox="0 0 30 32" aria-hidden="true" fill="currentColor">
+        <path d="M1 6 9 1v30H1z" />
+        <path d="M11 12 19 7v24h-8z" opacity=".78" />
+        <path d="M21 18 29 13v18h-8z" opacity=".46" />
+      </svg>
       <!-- 折叠时用 v-show 而非 v-if：保留 DOM 让宽度过渡更平滑，且避免频繁创建销毁 -->
       <span v-show="!collapsed" class="brand__title">Arkade</span>
     </router-link>
@@ -35,8 +39,7 @@ const emit = defineEmits<{
   display: flex;
   align-items: center;
   height: var(--arkade-header-height);
-  padding: 0 18px;
-  border-bottom: 1px solid var(--arkade-border-color);
+  padding: 0 22px;
   overflow: hidden;
   flex-shrink: 0;
 }
@@ -50,20 +53,21 @@ const emit = defineEmits<{
 .brand__link {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
   text-decoration: none;
   white-space: nowrap;
 }
 
 .brand__logo {
-  width: 24px;
-  height: 24px;
+  width: 30px;
+  height: 32px;
+  color: var(--arkade-primary);
   flex-shrink: 0;
 }
 
 .brand__title {
-  font-size: 16px;
-  font-weight: 600;
+  font-size: 24px;
+  font-weight: 700;
   color: var(--arkade-text-primary);
 }
 </style>

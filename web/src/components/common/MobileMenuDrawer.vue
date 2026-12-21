@@ -13,6 +13,7 @@
  */
 import { NButton, NDrawer, NDrawerContent } from 'naive-ui'
 import SiteMenu from '@/components/common/SiteMenu.vue'
+import SidebarBrand from '@/components/common/SidebarBrand.vue'
 import { SIDER_WIDTH_EXPANDED } from '@/composables/useResponsive'
 
 interface Props {
@@ -64,14 +65,9 @@ function handleUpdateShow(value: boolean): void {
 
 <template>
   <n-drawer :show="show" :width="drawerWidth" placement="left" @update:show="handleUpdateShow">
-    <n-drawer-content :native-scrollbar="false" body-content-style="padding: 0;" closable>
+    <n-drawer-content class="mobile-nav" :native-scrollbar="false" body-content-style="padding: 0;" closable>
       <template #header>
-        <div class="drawer-header">
-          <img src="/favicon.svg" alt="Arkade 图标" class="drawer-header__logo" />
-          <span class="drawer-header__title">Arkade</span>
-          <!-- 选中服务器时在标题右侧显示机器名，避免用户在抽屉里忘了当前是哪台 -->
-          <span v-if="agentName" class="drawer-header__agent">{{ agentName }}</span>
-        </div>
+        <sidebar-brand class="drawer-header" @navigate="emit('navigate')" />
       </template>
 
       <!-- 与桌面侧边栏共用同一份菜单；导航完成后由父组件关闭抽屉 -->
@@ -94,52 +90,16 @@ function handleUpdateShow(value: boolean): void {
 </template>
 
 <style scoped>
-.drawer-header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  /*
-   * 关键：不换行 + 允许收缩。
-   * 起初没写 wrap，窄抽屉里「Arkade」被压成一列（Ark
-   * ade），机器名还会叠到品牌名上。因此标题和图标都设为不收缩，
-   * 只让机器名那段去省略。
-   */
-  flex-wrap: nowrap;
-  min-width: 0;
-}
-
-.drawer-header__logo {
-  width: 24px;
-  height: 24px;
-  flex-shrink: 0;
-}
-
-.drawer-header__title {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--arkade-text-primary);
-  /* 品牌名必须完整显示，绝不参与压缩 */
-  flex-shrink: 0;
-  white-space: nowrap;
-}
-
-/* 机器名可能很长，用省略号收尾，绝不把标题挤出抽屉 */
-.drawer-header__agent {
-  margin-left: 4px;
-  padding: 1px 6px;
-  font-size: 12px;
-  color: var(--arkade-text-secondary);
+.mobile-nav {
   background: var(--arkade-page-bg);
-  border-radius: 4px;
-  /* 只有这一段可以被压缩，于是省略号总是落在它身上 */
-  min-width: 0;
-  max-width: 110px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+}
+.drawer-header {
+  padding: 0;
+  height: 34px;
 }
 
 .drawer-footer {
+  width: 100%;
   display: flex;
   align-items: center;
   justify-content: space-between;

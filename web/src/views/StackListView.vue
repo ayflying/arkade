@@ -226,10 +226,9 @@ onMounted(() => {
 <template>
   <div class="stack-page">
     <page-header title="容器编排" :subtitle="subtitle">
-      <template #actions>
-        <n-button size="small" :disabled="!isOnline" :loading="loading" @click="refresh()">
-          刷新
-        </n-button>
+      <template #toolbar>
+        <n-button type="primary" @click="goCreate">新建编排</n-button>
+        <n-button @click="openImport">从配置导入</n-button>
         <!--
           新建编排一律显示：写权限是「用户组 × 该 Agent」授予的 manage，
           前端查不到自己在单台服务器上的档位，不能按角色猜。
@@ -237,14 +236,17 @@ onMounted(() => {
         -->
         <n-tooltip :disabled="!backupImportBlockReason">
           <template #trigger>
-            <n-button size="small" :disabled="!isOnline || backupImportBlockReason !== null" @click="openBackupImport">
+            <n-button :disabled="!isOnline || backupImportBlockReason !== null" @click="openBackupImport">
               从备份包恢复
             </n-button>
           </template>
           {{ backupImportBlockReason }}
         </n-tooltip>
-        <n-button size="small" @click="openImport">从配置导入</n-button>
-        <n-button size="small" type="primary" @click="goCreate">新建编排</n-button>
+      </template>
+      <template #tools>
+        <n-input v-model:value="keyword" class="stack-page__search" clearable
+          aria-label="搜索编排名称或服务名" placeholder="搜索编排名称 / 服务名" />
+        <n-button :disabled="!isOnline" :loading="loading" @click="refresh()">刷新</n-button>
       </template>
     </page-header>
 
@@ -256,21 +258,6 @@ onMounted(() => {
       <n-alert type="warning" :bordered="false" title="服务器离线">
         以下编排信息来自 Hub 数据库，可能不是服务器上的实时状态。服务器恢复在线后请刷新。
       </n-alert>
-    </div>
-
-    <!--
-      搜索工具栏。
-      常驻而不是收进"高级筛选"里：编排数量会随使用增长，找某一个项目是高频动作；
-      与容器列表页的搜索框保持一致（同样尺寸、同样位置），用户不用重新学。
-    -->
-    <div class="stack-page__toolbar">
-      <n-input
-        v-model:value="keyword"
-        class="stack-page__search"
-        size="small"
-        clearable
-        placeholder="搜索编排名称 / 服务名"
-      />
     </div>
 
     <!--
@@ -329,18 +316,9 @@ onMounted(() => {
   margin-bottom: 16px;
 }
 
-/* 工具栏：搜索固定宽度靠左，与容器列表页保持同一档尺寸 */
-.stack-page__toolbar {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-bottom: 12px;
-}
-
 .stack-page__search {
-  width: 260px;
-  flex-shrink: 0;
+  width: min(260px, 100%);
+  flex: 1 1 180px;
 }
 
 /* 错误提示 + 重试按钮并排 */

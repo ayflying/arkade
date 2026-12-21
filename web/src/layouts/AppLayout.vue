@@ -18,7 +18,8 @@
  */
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { NButton, NIcon, NLayout, NLayoutContent, NLayoutSider } from 'naive-ui'
+import { NButton, NIcon, NLayout, NLayoutSider } from 'naive-ui'
+import AgentStatusTag from '@/components/agent/AgentStatusTag.vue'
 import AppBreadcrumb from '@/components/common/AppBreadcrumb.vue'
 import AppIcon from '@/components/common/AppIcon.vue'
 import AutoRefreshToggle from '@/components/common/AutoRefreshToggle.vue'
@@ -32,7 +33,7 @@ import { useCurrentAgent } from '@/composables/useCurrentAgent'
 import { SIDER_WIDTH_COLLAPSED, SIDER_WIDTH_EXPANDED, useResponsive } from '@/composables/useResponsive'
 import { resolveActiveMenuKey } from '@/layouts/menuConfig'
 import { useAuthStore } from '@/stores/auth'
-import { agentDisplayName } from '@/utils/agentDisplay'
+import { agentDisplayName, isAgentDisabled } from '@/utils/agentDisplay'
 import { toastError } from '@/utils/feedback'
 
 const auth = useAuthStore()
@@ -105,10 +106,8 @@ const loggingOut = ref(false)
 watch(
   [isMobile, isTablet],
   ([mobileNow, tabletNow]) => {
-    if (mobileNow) {
-      drawerVisible.value = false
-      return
-    }
+    drawerVisible.value = false
+    if (mobileNow) return
     sidebarCollapsed.value = tabletNow
   },
   { immediate: true }
@@ -167,7 +166,7 @@ async function handleLogout(): Promise<void> {
       :collapsed="sidebarCollapsed"
       :collapsed-width="SIDER_WIDTH_COLLAPSED"
       :width="SIDER_WIDTH_EXPANDED"
-      :native-scrollbar="false"
+      content-style="display: flex; flex-direction: column; height: 100%; overflow: hidden;"
       @collapse="sidebarCollapsed = true"
       @expand="sidebarCollapsed = false"
     >
@@ -183,72 +182,47 @@ async function handleLogout(): Promise<void> {
         />
       </div>
 
-      <!-- 底部折叠按钮：窄栏时只显示图标按钮，居中 -->
       <div class="app-sider__footer">
-        <n-button
-          quaternary
-          size="small"
-          class="app-sider__toggle"
-          :class="{ 'app-sider__toggle--collapsed': sidebarCollapsed }"
-          @click="toggleSidebar"
-        >
-          <template #icon>
-            <n-icon :size="18" :class="{ 'app-sider__toggle-icon--collapsed': sidebarCollapsed }">
-              <app-icon name="collapse" />
-            </n-icon>
-          </template>
-          <span v-show="!sidebarCollapsed">收起菜单</span>
-        </n-button>
+        <user-menu in-sidebar :compact="sidebarCollapsed" :logging-out="loggingOut" @logout="handleLogout" />
       </div>
     </n-layout-sider>
 
     <!-- ===== 右侧：顶栏 + 内容区 ===== -->
-    <n-layout class="app-body">
+    <div class="app-body">
       <header class="app-header">
-        <!-- 手机端汉堡按钮：唤出抽屉菜单 -->
         <n-button
-          v-if="isMobile"
           quaternary
           circle
           class="app-header__hamburger"
-          aria-label="打开菜单"
-          @click="openDrawer"
+          :aria-expanded="isMobile ? drawerVisible : !sidebarCollapsed"
+          :aria-label="isMobile ? '打开菜单' : sidebarCollapsed ? '展开菜单' : '收起菜单'"
+          @click="isMobile ? openDrawer() : toggleSidebar()"
         >
           <template #icon>
             <n-icon :size="20"><app-icon name="menu" /></n-icon>
           </template>
         </n-button>
 
-        <!-- 手机端顶栏放品牌，宽屏时品牌在侧边栏里，这里省略避免重复 -->
-        <span v-if="isMobile" class="app-header__brand">Arkade</span>
-
         <app-breadcrumb :compact="isMobile" class="app-header__crumbs" />
 
         <div class="app-header__spacer" />
 
-        <!--
-          全局「自动刷新」开关：放在用户区左边。
-          这是全局偏好，关掉后所有页面都不再轮询，因此必须常驻可见，
-          不能塞进某个页面里（否则用户会以为只关了当前页）。
-        -->
-        <auto-refresh-toggle :compact="isMobile" />
-
-        <!--
-          主题切换：放在自动刷新开关左边。
-          这也是全局偏好（不随页面变化），因此常驻顶栏；手机端只显示图标。
-        -->
+        <div v-if="agent && !isMobile" class="app-header__status">
+          <agent-status-tag :status="agent.status" :disabled="isAgentDisabled(agent)" />
+        </div>
+        <auto-refresh-toggle :compact="isMobile || isTablet" />
         <theme-toggle />
-
-        <user-menu :compact="isMobile" :logging-out="loggingOut" @logout="handleLogout" />
+        <user-menu v-if="isMobile" compact :logging-out="loggingOut" @logout="handleLogout" />
       </header>
 
-      <n-layout-content class="app-content" :native-scrollbar="false">
+      <main class="app-content">
         <div class="app-content__inner">
-          <router-view />
+          <!-- 同类服务器之间切换也要销毁旧页面，防止携带旧机器的选择、草稿或任务。 -->
+          <router-view :key="agentId ?? undefined" />
         </div>
-      </n-layout-content>
+      </main>
       <runtime-version-footer />
-    </n-layout>
+    </div>
   </n-layout>
 
   <!-- ===== 手机端抽屉菜单（具体实现见 MobileMenuDrawer） ===== -->
@@ -274,63 +248,31 @@ async function handleLogout(): Promise<void> {
 }
 
 .app-sider {
-  /* 侧边栏背景与顶栏统一为白色，内容区用浅灰，形成层次 */
-  background: var(--arkade-surface-bg);
+  background: var(--arkade-page-bg);
 }
 
 .app-sider__menu {
   flex: 1;
-  overflow-y: auto;
-  overflow-x: hidden;
-  padding-top: 8px;
-  /* flex 子项默认 min-height:auto 会被内容撑开，导致底部按钮被顶出视口 */
   min-height: 0;
+  overflow: hidden auto;
+  scrollbar-width: thin;
 }
 
 .app-sider__footer {
   flex-shrink: 0;
-  padding: 8px;
+  margin: 0 10px;
+  padding: 12px 0;
   border-top: 1px solid var(--arkade-border-color);
 }
 
-.app-sider__toggle {
-  width: 100%;
-  justify-content: flex-start;
-}
-
-/* 折叠态：按钮只剩图标，此时居中对齐才不显得偏左 */
-.app-sider__toggle--collapsed {
-  justify-content: center;
-}
-
-/*
- * 关键：NLayoutSider 设置 :native-scrollbar="false" 后，内部真实结构是
- *   aside.n-layout-sider > div.n-scrollbar > div.n-scrollbar-container > div.n-scrollbar-content
- * 其中 .n-scrollbar-content 高度只等于内容高度（实测 206px），不会被撑满，
- * 因此必须让「它」成为撑满高度的纵向 flex 容器，
- * .app-sider__menu 的 flex:1 才能把「收起菜单」按钮压到侧边栏底部。
- *
- * 踩过的坑：只给外层 .n-layout-sider 加 flex 不生效（外层只负责宽度与背景），
- * 按钮会紧贴菜单、下方留一大片空白。
- */
-.app-sider :deep(.n-scrollbar-content) {
-  display: flex;
-  flex-direction: column;
-  min-height: 100%;
-}
-
-/* 折叠时把双向箭头旋转，直观表达「再次点击将展开」 */
-.app-sider__toggle-icon--collapsed {
-  transform: rotate(180deg);
-}
-
+/* 主区单独滚动，避免布局层的滚动规则影响内部表格、代码编辑器和弹窗。 */
 .app-body {
-  /* 关键：flex 子项默认 min-width:auto，内部宽表格会把侧边栏挤扁 */
-  min-width: 0;
-  height: 100vh;
-  height: 100dvh;
   display: flex;
+  flex: 1;
   flex-direction: column;
+  min-width: 0;
+  height: 100%;
+  background: var(--arkade-surface-bg);
 }
 
 .app-header {
@@ -339,22 +281,14 @@ async function handleLogout(): Promise<void> {
   gap: 12px;
   flex-shrink: 0;
   height: var(--arkade-header-height);
-  padding: 0 16px;
-  background: var(--arkade-surface-bg);
+  padding: 0 24px;
   border-bottom: 1px solid var(--arkade-border-color);
-  /* 保证顶栏在小屏也不因内容超出而撑出横向滚动 */
   min-width: 0;
 }
 
 .app-header__hamburger {
   flex-shrink: 0;
-}
-
-.app-header__brand {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--arkade-text-primary);
-  flex-shrink: 0;
+  color: var(--arkade-text-secondary);
 }
 
 .app-header__crumbs {
@@ -362,53 +296,36 @@ async function handleLogout(): Promise<void> {
   overflow: hidden;
 }
 
-/* 把用户区推到最右侧，替代原来的 space-between */
+.app-header__status {
+  flex-shrink: 0;
+  max-width: 110px;
+  overflow: hidden;
+}
+
 .app-header__spacer {
   flex: 1;
-  min-width: 0;
 }
 
-/*
- * 内容区撑满剩余高度。
- *
- * NLayoutContent 内部又是一层 .n-scrollbar > .n-scrollbar-container > .n-scrollbar-content，
- * 它们默认都是 height: auto（按内容计算），导致内容区只占内容高度（实测 351px），
- * 页面下方出现一大块与侧边栏不对齐的空白，滚动也发生在错误的层级上。
- *
- * 解决办法：让这条链路每一层都 height:100%、min-height:0，
- * 滚动交给最内层的 .n-scrollbar-container 处理。
- */
 .app-content {
-  flex: 1 1 auto;
+  flex: 1;
   min-height: 0;
-  height: 100%;
-  background: var(--arkade-page-bg);
-}
-
-.app-content :deep(.n-scrollbar),
-.app-content :deep(.n-scrollbar-container),
-.app-content :deep(.n-scrollbar-content) {
-  height: 100%;
-  min-height: 0;
+  overflow: auto;
 }
 
 .app-content__inner {
-  /* 内容区自身也要 min-width: 0，才能让内部表格的横向滚动生效而不是撑破外层 */
   min-width: 0;
   max-width: var(--arkade-content-max-width);
   margin: 0 auto;
-  padding: 24px;
+  padding: 28px 32px;
 }
 
-/* 手机端减少留白，把有限的宽度让给内容 */
-@media (max-width: 767.98px) {
-  .app-header {
-    gap: 8px;
-    padding-inline: 12px;
-  }
+@media (max-width: 1023.98px) {
+  .app-header { gap: 8px; padding-inline: 12px; }
+  .app-content__inner { padding: 20px; }
+}
 
-  .app-content__inner {
-    padding: 12px;
-  }
+@media (max-width: 767.98px) {
+  .app-header { gap: 4px; padding-inline: 8px; }
+  .app-content__inner { padding: 16px 12px; }
 }
 </style>

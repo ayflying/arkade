@@ -19,7 +19,7 @@
  */
 import { onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { NAlert, NButton, NFormItem } from 'naive-ui'
+import { NAlert, NButton } from 'naive-ui'
 import PageHeader from '@/components/common/PageHeader.vue'
 import StackCreateForm from '@/components/stack/StackCreateForm.vue'
 import StackProfilesEditor from '@/components/stack/StackProfilesEditor.vue'
@@ -225,24 +225,18 @@ onUnmounted(() => {
 
 <template>
   <div class="stack-create">
-    <page-header title="新建编排" :subtitle="`在 ${displayName} 上创建新的容器编排`">
+    <page-header title="新建编排" :aria-label="`在 ${displayName} 上创建新的容器编排`">
       <template #actions>
-        <n-button size="small" @click="goBack">返回列表</n-button>
+        <n-button @click="goBack">
+          <template #icon><svg aria-hidden="true" viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M18 10H2M9 3L2 10L9 17"/></svg></template>
+          返回列表
+        </n-button>
         <n-button
           v-if="pendingCreate !== null && createFailed && !createBusy"
           size="small"
           @click="resetCreate"
         >
           新建另一个编排
-        </n-button>
-        <n-button
-          size="small"
-          type="primary"
-          :loading="submitting"
-          :disabled="createBusy"
-          @click="handleSubmit"
-        >
-          {{ pendingCreate !== null ? '查看任务' : '创建' }}
         </n-button>
       </template>
     </page-header>
@@ -287,16 +281,20 @@ onUnmounted(() => {
       :disabled="submitting"
     >
       <template #after-editor>
-        <n-form-item label="启用 Profiles">
-          <stack-profiles-editor
-            :compose-content="form.content"
-            v-model:env-content="form.envContent"
-            :disabled="submitting"
-          />
-        </n-form-item>
+        <stack-profiles-editor
+          :compose-content="form.content"
+          v-model:env-content="form.envContent"
+          :disabled="submitting"
+        />
       </template>
 
       <template #footer>
+        <n-button type="primary" :loading="submitting" :disabled="createBusy" @click="handleSubmit">
+          <template v-if="pendingCreate === null" #icon>
+            <svg aria-hidden="true" viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 10H18M10 2V18"/></svg>
+          </template>
+          {{ pendingCreate !== null ? '查看任务' : '创建并部署' }}
+        </n-button>
         <!--
           新建走操作任务：Hub 在 create 成功持久化之后才返回 202，
           再由 Hub 注入 spec 下发执行 up。弹窗展示真实命令与实时输出。

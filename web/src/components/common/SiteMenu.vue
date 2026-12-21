@@ -13,6 +13,7 @@ import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { NMenu } from 'naive-ui'
+import AgentSwitcher from '@/layouts/AgentSwitcher.vue'
 import { buildMenuOptions, isGlobalMenuKey } from '@/layouts/menuConfig'
 import { SIDER_WIDTH_COLLAPSED } from '@/composables/useResponsive'
 
@@ -93,18 +94,35 @@ function handleUpdateValue(key: string): void {
 </script>
 
 <template>
-  <n-menu
-    :options="menuOptions"
-    :value="activeKey"
-    :collapsed="collapsed"
-    :collapsed-width="SIDER_WIDTH_COLLAPSED"
-    :collapsed-icon-size="18"
-    :indent="18"
-    @update:value="handleUpdateValue"
-  />
+  <nav aria-label="主导航" class="site-nav">
+    <agent-switcher :agent-id="agentId" :agent-name="agentName" :active-key="activeKey"
+      :collapsed="collapsed" @navigate="onNavigate?.()" />
+    <n-menu
+      :options="menuOptions"
+      :value="activeKey"
+      :collapsed="collapsed"
+      :collapsed-width="SIDER_WIDTH_COLLAPSED"
+      :collapsed-icon-size="18"
+      :indent="24"
+      @update:value="handleUpdateValue"
+    />
+  </nav>
 </template>
 
 <style scoped>
+.site-nav :deep(.n-menu-item-group-title) {
+  padding-block: 12px 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--arkade-text-secondary);
+}
+.site-nav :deep(.n-menu-item) { height: 36px; margin-top: 3px; }
+.site-nav :deep(.n-menu-item-content) { height: 36px; }
+.site-nav :deep(.n-menu-item-content::before) { inset-inline: 12px; border-radius: 7px; }
+.site-nav :deep(.n-menu-item-content--selected) { font-weight: 600; }
+@media (max-width: 767.98px) {
+  .site-nav :deep(.n-menu-item), .site-nav :deep(.n-menu-item-content) { height: 44px; }
+}
 /*
  * 服务器名可能很长（用户自定义），必须截断 + 悬浮看全名，
  * 否则会把侧边栏撑出横向滚动条。

@@ -1,10 +1,14 @@
 <script setup lang="ts">
 import { computed, onMounted, onScopeDispose, ref, shallowRef } from 'vue'
 import { useRouter } from 'vue-router'
-import { NAlert, NButton, NSkeleton, NTag } from 'naive-ui'
+import { NAlert, NButton, NDropdown, NSkeleton, NTag } from 'naive-ui'
 import { listAgents } from '@/api/agents'
 import EmptyState from '@/components/common/EmptyState.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
+import AppIcon from '@/components/common/AppIcon.vue'
+import FleetSummary from '@/components/overview/FleetSummary.vue'
+import RecentOperations from '@/components/overview/RecentOperations.vue'
+import { fleetMetrics } from '@/components/overview/fleetMetrics'
 import HostMetricHistoryPanel from '@/components/overview/HostMetricHistoryPanel.vue'
 import ServerHealthCard from '@/components/overview/ServerHealthCard.vue'
 import { usePolling } from '@/composables/usePolling'
@@ -22,9 +26,23 @@ const refreshing = ref(false)
 const errorText = ref('')
 const trendAgentId = ref('')
 const historyAnchor = ref<HTMLElement | null>(null)
+const refreshKey = ref(0)
 const rows = computed(() => (agents.value ?? [])
   .map((agent) => getAgentHealth(agent, now.value, receivedAt.value))
   .sort((a, b) => a.rank - b.rank || agentDisplayName(a.agent).localeCompare(agentDisplayName(b.agent), 'zh-CN') || a.agent.id.localeCompare(b.agent.id)))
+const metrics = computed(() => fleetMetrics(errorText.value ? [] : rows.value))
+const targets = computed(() => (agents.value ?? []).filter(a => !a.disabled && a.status !== 'pending')
+  .map(a => ({ label: `${agentDisplayName(a)}${a.status === 'online' ? '' : '（离线）'}`, key: a.id })))
+
+function openTarget(id: string, create: boolean): void {
+  const agent = agents.value?.find(item => item.id === id)
+  if (!agent || agent.disabled) return
+  const name = agent.runtime === 'kubernetes'
+    ? (create ? 'agent-k8s-stack-create' : 'agent-k8s-pods')
+    : (create ? 'agent-stack-create' : 'agent-containers')
+  void router.push({ name, params: { id } })
+}
+
 const breakdown = computed(() => {
   const counts = new Map<string, number>()
   for (const { state } of rows.value) counts.set(state.key, (counts.get(state.key) ?? 0) + 1)
@@ -42,7 +60,7 @@ function syncTrendAgent(list: Agent[]): void {
 
 function handleSelectTrend(agentId: string): void {
   trendAgentId.value = agentId
-  historyAnchor.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  historyAnchor.value?.scrollIntoView({ block: 'start' })
 }
 
 // One local expiry timer, no extra network requests and no per-row timers.
@@ -92,11 +110,23 @@ onScopeDispose(() => {
 
 <template>
   <div class="dashboard">
-    <page-header title="仪表盘" subtitle="查看有权访问的服务器、引擎状态和主机资源采样。">
-      <template #actions>
-        <n-button size="small" :loading="refreshing" @click="trigger()">刷新</n-button>
+    <page-header title="首页概览" />
+    <div class="dashboard__actions">
+      <template v-if="targets.length && !errorText">
+        <n-dropdown trigger="click" :options="targets" :max-height="320" @select="(id: string) => openTarget(id, true)">
+          <n-button type="primary"><template #icon><app-icon name="plus" /></template>新建编排</n-button>
+        </n-dropdown>
+        <n-dropdown trigger="click" :options="targets" :max-height="320" @select="(id: string) => openTarget(id, false)">
+          <n-button>容器管理</n-button>
+        </n-dropdown>
       </template>
-    </page-header>
+      <div class="dashboard__refresh">
+        <span v-if="receivedAt" class="fleet__updated">
+          {{ errorText ? '上次成功查询' : '更新于' }} {{ formatAbsoluteTime(receivedAt / 1000) }}
+        </span>
+        <n-button :loading="refreshing" @click="refreshKey++; trigger()"><template #icon><app-icon name="refresh" /></template>刷新</n-button>
+      </div>
+    </div>
 
     <n-alert v-if="errorText" :type="agents ? 'warning' : 'error'" title="未能刷新服务器健康" role="alert">
       {{ errorText }}。{{ agents ? '服务器状态为上次查询结果，不代表当前状态。' : '请点击刷新重试。' }}
@@ -111,6 +141,29 @@ onScopeDispose(() => {
     </empty-state>
 
     <template v-if="agents?.length">
+      <fleet-summary v-if="!errorText" :metrics="metrics" />
+      <div ref="historyAnchor" class="dashboard__history">
+        <host-metric-history-panel
+          :agents="agents"
+          :refresh-key="refreshKey"
+          :active-agent-id="trendAgentId"
+          @update:active-agent-id="trendAgentId = $event"
+        >
+          <template #ranking>
+            <section class="ranking" aria-labelledby="ranking-heading">
+              <h2 id="ranking-heading">服务器 CPU 占用排行</h2>
+              <p v-if="!metrics.ranking.length">暂无有效采样</p>
+              <button v-for="{ agent, percent } in metrics.ranking" :key="agent.id" type="button"
+                :title="`查看 ${agentDisplayName(agent)} 的资源趋势`" @click="handleSelectTrend(agent.id)">
+                <span>{{ agentDisplayName(agent) }}</span>
+                <i aria-hidden="true"><b :style="{ width: `${percent}%` }" /></i>
+                {{ percent.toFixed(1) }}%
+              </button>
+            </section>
+          </template>
+        </host-metric-history-panel>
+      </div>
+      <recent-operations :refresh-key="refreshKey" />
       <section class="fleet" aria-labelledby="fleet-heading">
         <header class="fleet__toolbar">
           <div class="fleet__title">
@@ -124,9 +177,7 @@ onScopeDispose(() => {
               </li>
             </ul>
           </div>
-          <span class="fleet__updated">
-            {{ errorText ? '上次成功查询' : '列表更新' }}：{{ formatAbsoluteTime(receivedAt / 1000) }}
-          </span>
+          <router-link :to="{ name: 'agents' }">服务器管理</router-link>
         </header>
 
         <ul class="fleet__grid" aria-label="服务器健康列表，离线与异常优先">
@@ -141,14 +192,6 @@ onScopeDispose(() => {
         </ul>
       </section>
 
-      <div ref="historyAnchor">
-        <host-metric-history-panel
-          v-if="agents?.length"
-          :agents="agents"
-          :active-agent-id="trendAgentId"
-          @update:active-agent-id="trendAgentId = $event"
-        />
-      </div>
     </template>
   </div>
 </template>
@@ -157,6 +200,24 @@ onScopeDispose(() => {
 .dashboard {
   container-type: inline-size;
 }
+.dashboard__actions, .dashboard__refresh { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.dashboard__actions { margin-bottom: 22px; }
+.dashboard__refresh { margin-inline-start: auto; gap: 18px; }
+.dashboard__history { scroll-margin-top: var(--arkade-header-height); }
+.ranking { border-inline-start: 1px solid var(--arkade-border-color); padding-inline-start: 3cqi; }
+.ranking h2 { font-size: 18px; margin: 0 0 10px; }
+.ranking button {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) 60px; align-items: center; gap: 8px;
+  width: 100%; padding: 0; height: 42px; background: none; border: 0; cursor: pointer;
+  color: var(--arkade-text-primary); font: inherit; font-variant-numeric: tabular-nums; text-align: right;
+}
+.ranking button:hover { color: var(--arkade-primary); }
+.ranking span { text-align: left; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ranking i, .ranking b { display: block; height: 8px; border-radius: 4px; background: var(--arkade-border-color); }
+.ranking b { background: var(--arkade-primary); }
+.fleet__toolbar a { color: var(--arkade-primary); text-decoration: none; }
+@container (max-width: 820px) { .ranking { padding: 0; border: 0; } }
+@container (max-width: 600px) { .dashboard__refresh { margin-inline-start: 0; flex-basis: 100%; justify-content: space-between; gap: 6px; } }
 
 .dashboard > .n-alert {
   margin-bottom: 14px;
@@ -186,7 +247,7 @@ onScopeDispose(() => {
 
 .fleet__title h2 {
   margin: 0;
-  font-size: 15px;
+  font-size: 18px;
   font-weight: 600;
   color: var(--arkade-text-primary);
 }

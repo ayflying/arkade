@@ -781,11 +781,11 @@ onUnmounted(() => {
 <template>
   <div class="agent-list-page">
     <page-header title="服务器" :subtitle="summary">
-      <template #actions>
+      <template #toolbar>
+        <n-button type="primary" @click="addShow = true">添加服务器</n-button>
         <n-tooltip trigger="hover" placement="bottom">
           <template #trigger>
             <n-button
-              size="small"
               secondary
               :loading="batchUpdating"
               :disabled="batchUpdateDisabled"
@@ -796,8 +796,9 @@ onUnmounted(() => {
           </template>
           {{ batchUpdateHint }}
         </n-tooltip>
-        <n-button size="small" type="primary" @click="addShow = true">添加服务器</n-button>
-        <n-button size="small" :loading="store.loading" @click="handleRefresh(true)">刷新</n-button>
+      </template>
+      <template #tools>
+        <n-button :loading="store.loading" @click="handleRefresh(true)">刷新</n-button>
       </template>
     </page-header>
 

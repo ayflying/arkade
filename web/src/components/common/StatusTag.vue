@@ -31,9 +31,9 @@ withDefaults(defineProps<Props>(), {
 </script>
 
 <template>
-  <n-tag :type="type" :size="size" round :class="{ 'status-tag--unknown': unknown }">
+  <n-tag :type="type" :size="size" :bordered="false" :class="{ 'status-tag--unknown': unknown, 'status-tag--plain': dot && !unknown }">
     <span class="status-tag__inner">
-      <span v-if="dot" class="status-tag__dot" />
+      <span v-if="dot" class="status-tag__dot" aria-hidden="true" />
       <span>{{ label }}</span>
     </span>
   </n-tag>
@@ -43,13 +43,19 @@ withDefaults(defineProps<Props>(), {
 .status-tag__inner {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 7px;
+  vertical-align: middle;
+}
+
+.status-tag--plain.n-tag {
+  padding-inline: 0;
+  background: transparent;
 }
 
 .status-tag__dot {
   display: inline-block;
-  width: 6px;
-  height: 6px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
   background: currentColor;
 }

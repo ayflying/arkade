@@ -92,6 +92,8 @@ test('仪表盘每小时曲线默认展示全部服务器并保留单机切换�
 
 test('仪表盘历史曲线相关 Vue 组件可真实编译通过', () => {
   const files = [
+    'components/overview/FleetSummary.vue',
+    'components/overview/RecentOperations.vue',
     'components/overview/HostMetricHistoryPanel.vue',
     'components/overview/ServerHealthCard.vue',
     'views/OverviewView.vue'

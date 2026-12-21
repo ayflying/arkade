@@ -10,6 +10,7 @@ import { useAuthStore } from '@/stores/auth'
 const props = defineProps<{
   /** 手机顶栏只留头像，完整账户信息在下拉中显示。 */
   compact?: boolean
+  inSidebar?: boolean
   loggingOut?: boolean
 }>()
 const emit = defineEmits<{ logout: [] }>()
@@ -54,15 +55,16 @@ function handleSelect(key: string): void {
 <template>
   <n-dropdown
     trigger="click"
-    placement="bottom-end"
+    :placement="inSidebar ? 'top-start' : 'bottom-end'"
     :options="userMenuOptions"
     :disabled="loggingOut"
     @select="handleSelect"
   >
-    <n-button quaternary class="user-menu-trigger" :disabled="loggingOut" aria-label="账户菜单">
+    <n-button quaternary class="user-menu-trigger" :class="{ 'user-menu-trigger--sidebar': inSidebar }" :disabled="loggingOut" aria-label="账户菜单">
       <span class="user-menu-trigger__content">
-        <n-avatar round :size="24" aria-hidden="true">{{ avatarText }}</n-avatar>
+        <n-avatar round :size="inSidebar ? 32 : 24" aria-hidden="true">{{ avatarText }}</n-avatar>
         <span v-if="!compact" class="user-menu-trigger__name">{{ displayName }}</span>
+        <span v-if="inSidebar && !compact" class="user-menu-trigger__more" aria-hidden="true">•••</span>
       </span>
     </n-button>
   </n-dropdown>
@@ -71,6 +73,32 @@ function handleSelect(key: string): void {
 <style scoped>
 .user-menu-trigger {
   flex-shrink: 0;
+}
+
+.user-menu-trigger--sidebar {
+  width: 100%;
+  height: 42px;
+  padding: 0 10px;
+  font-weight: 600;
+}
+
+.user-menu-trigger--sidebar :deep(.n-avatar) {
+  background: color-mix(in srgb, var(--arkade-primary) 14%, var(--arkade-surface-bg));
+  color: var(--arkade-primary);
+}
+
+.user-menu-trigger--sidebar :deep(.n-button__content),
+.user-menu-trigger--sidebar .user-menu-trigger__content {
+  width: 100%;
+  min-width: 0;
+  justify-content: center;
+}
+
+.user-menu-trigger__more {
+  margin-left: auto;
+  color: var(--arkade-text-secondary);
+  font-size: 10px;
+  letter-spacing: 2px;
 }
 
 .user-menu-trigger__content {

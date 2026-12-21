@@ -2,13 +2,14 @@
 /**
  * 页面标题栏（通用）
  *
- * 列表页统一结构：标题 + 副标题说明 + 右侧操作区（刷新等）。
- * 抽出来是为了两个页面视觉一致，避免重复写样式。
+ * 返回操作紧邻标题；列表通过 toolbar 放置主操作，tools 收纳搜索和刷新。
+ * 表单提交留在表单末尾，不放入页头。
  */
 interface Props {
   title: string
   /** 副标题：一句说明当前页在展示什么 */
   subtitle?: string
+  description?: string
 }
 
 withDefaults(defineProps<Props>(), {
@@ -17,33 +18,45 @@ withDefaults(defineProps<Props>(), {
 </script>
 
 <template>
-  <div class="page-header">
-    <div class="page-header__text">
+  <header class="page-header">
+    <div class="page-header__row">
       <h1 class="page-header__title">{{ title }}</h1>
-      <p v-if="subtitle !== ''" class="page-header__subtitle">{{ subtitle }}</p>
+      <div v-if="$slots.actions" class="page-header__actions">
+        <slot name="actions" />
+      </div>
     </div>
-    <div v-if="$slots.actions" class="page-header__actions">
-      <slot name="actions" />
+    <p v-if="subtitle || description" class="page-header__subtitle">{{ subtitle || description }}</p>
+    <div v-if="$slots.toolbar || $slots.tools" class="page-header__toolbar">
+      <slot name="toolbar" />
+      <div v-if="$slots.tools" class="page-header__tools"><slot name="tools" /></div>
     </div>
-  </div>
+  </header>
 </template>
 
 <style scoped>
 .page-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 16px;
+  margin-bottom: 20px;
+  min-width: 0;
 }
 
-.page-header__text {
-  min-width: 0;
+.page-header__row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+}
+
+.page-header__toolbar {
+  margin-top: 16px;
+}
+
+.page-header__tools {
+  margin-inline-start: auto;
 }
 
 .page-header__title {
   margin: 0;
-  font-size: 20px;
+  font-size: clamp(21px, 1.8vw, 25px);
   font-weight: 600;
   line-height: 1.4;
   color: var(--arkade-text-primary);
@@ -55,7 +68,9 @@ withDefaults(defineProps<Props>(), {
   color: var(--arkade-text-tertiary);
 }
 
-.page-header__actions {
+.page-header__actions,
+.page-header__toolbar,
+.page-header__tools {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -69,14 +84,13 @@ withDefaults(defineProps<Props>(), {
 }
 
 @media (max-width: 767.98px) {
-  .page-header {
-    flex-direction: column;
-    gap: 12px;
+  .page-header__tools {
+    width: 100%;
+    margin-top: 4px;
   }
 
-  .page-header__text,
-  .page-header__actions {
-    width: 100%;
+  .page-header :deep(.n-button:not(.n-button--text-type)) {
+    min-height: 44px;
   }
 }
 </style>

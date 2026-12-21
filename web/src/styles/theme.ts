@@ -1,66 +1,57 @@
 import type { GlobalThemeOverrides } from 'naive-ui'
 
-/**
- * Naive UI 主题覆盖（浅色 / 深色两套）
- *
- * 目的：统一主色与圆角，让表格/按钮/徽标观感一致，而不是各处默认值拼凑。
- *
- * ## 为什么是两套而不是一套
- * Naive 的主题覆盖值是**具体色值**（会被写进内联样式），无法用 CSS 变量跟着
- * data-theme 自动切换。所以深色必须再声明一份，色值与本项目
- * styles/global.css 里的深色变量保持同源——改色时两处一起改。
- *
- * ## 行高
- * 表格统一走 `size="medium"`，这里把 medium 的内边距从 12px 抬到 14px，
- * 单行高度约 50px：运维表要扫几十行，行高太密会看错行；
- * 太松又浪费屏幕，14px 是「一眼能对齐」和「一屏看二十行」的折中。
- */
-const SPACING = {
-  // 表头与单元格的垂直内边距：medium 档统一加高
-  thPadding: '14px 14px',
-  tdPadding: '14px 14px'
-} as const
-
-/** 浅色主题覆盖 */
-export const themeOverrides: GlobalThemeOverrides = {
-  common: {
-    primaryColor: '#2080f0',
-    primaryColorHover: '#4098fc',
-    primaryColorPressed: '#1060c9',
-    primaryColorSuppl: '#4098fc',
-    borderRadius: '6px',
-    fontSize: '14px',
-    bodyColor: '#f5f7fa'
-  },
-  DataTable: {
-    // 离线行整行置灰时，表头也要与内容协调
-    thColor: '#fafbfd',
-    thFontWeight: '500',
-    thPaddingMedium: SPACING.thPadding,
-    tdPaddingMedium: SPACING.tdPadding
+// Naive UI 会对主色做透明度计算，必须传入具体色值，不能传 var()。
+// 两个主题共享控件尺寸，切换主题时表格行和编辑区不发生位移。
+function consoleTheme(dark: boolean): GlobalThemeOverrides {
+  const primary = dark ? '#83adff' : '#215ee9'
+  const hover = dark ? '#a0c1ff' : '#194fcf'
+  const body = dark ? '#101824' : '#f5f8fc'
+  const surface = dark ? '#172231' : '#ffffff'
+  const subtle = dark ? '#1c2a3c' : '#f5f8fc'
+  const rule = dark ? '#2c3c51' : '#dce4ef'
+  const ink = dark ? '#e6eef9' : '#17263d'
+  const secondary = dark ? '#c0cde0' : '#394d67'
+  const muted = dark ? '#9daec6' : '#586b84'
+  return {
+    common: {
+      primaryColor: primary,
+      primaryColorHover: hover,
+      primaryColorPressed: dark ? '#6798ef' : '#153faa',
+      primaryColorSuppl: hover,
+      successColor: dark ? '#58d6aa' : '#067857',
+      bodyColor: body,
+      cardColor: surface,
+      modalColor: surface,
+      popoverColor: surface,
+      tableColor: surface,
+      textColor1: ink,
+      textColor2: secondary,
+      textColor3: muted,
+      dividerColor: rule,
+      borderColor: dark ? '#425570' : '#cbd6e5',
+      borderRadius: '7px',
+      fontFamily: '"Segoe UI", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif',
+      fontSize: '14px',
+      heightMedium: '36px',
+      heightSmall: '30px'
+    },
+    Button: { fontWeightStrong: '600', paddingMedium: '0 16px' },
+    Form: { labelTextColor: ink, labelFontWeight: '500' },
+    Card: { borderRadius: '10px', borderColor: rule, titleFontSizeMedium: '17px' },
+    Dialog: { borderRadius: '12px' },
+    DataTable: {
+      thColor: subtle,
+      thTextColor: secondary,
+      thFontWeight: '600',
+      thFontSizeMedium: '13px',
+      thPaddingMedium: '11px 14px',
+      tdPaddingMedium: '13px 14px',
+      tdTextColor: ink,
+      tdColorHover: dark ? '#22344c' : '#f0f5ff',
+      borderColor: rule
+    }
   }
 }
 
-/**
- * 深色主题覆盖。
- *
- * 主色提亮到 #4a9eff：深底上的原主色 #2080f0 对比度不够，链接会发暗。
- * 表头用比内容更深的底色而不是更浅——深色界面里"往后退"才像表头。
- */
-export const darkThemeOverrides: GlobalThemeOverrides = {
-  common: {
-    primaryColor: '#4a9eff',
-    primaryColorHover: '#6bb0ff',
-    primaryColorPressed: '#2f80e0',
-    primaryColorSuppl: '#6bb0ff',
-    borderRadius: '6px',
-    fontSize: '14px',
-    bodyColor: '#14161a'
-  },
-  DataTable: {
-    thColor: '#1a1d24',
-    thFontWeight: '500',
-    thPaddingMedium: SPACING.thPadding,
-    tdPaddingMedium: SPACING.tdPadding
-  }
-}
+export const themeOverrides = consoleTheme(false)
+export const darkThemeOverrides = consoleTheme(true)

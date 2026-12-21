@@ -67,12 +67,12 @@ export const K8S_OPERATION_ITEMS: MenuItemDef[] = [
  * 概览排在最前，因为它是登录后的首页，用户最常从那里开始。
  */
 const GLOBAL_ENTRIES: MenuItemDef[] = [
-  { routeName: 'overview', label: '仪表盘', icon: 'overview' },
+  { routeName: 'overview', label: '首页概览', icon: 'overview' },
   { routeName: 'agents', label: '服务器', icon: 'server' },
   { routeName: 'audit', label: '操作审计', icon: 'audit' },
-  { routeName: 'users', label: '用户管理', icon: 'server', adminOnly: true },
+  { routeName: 'users', label: '用户管理', icon: 'user', adminOnly: true },
   { routeName: 'groups', label: '用户组与授权', icon: 'network', adminOnly: true },
-  { routeName: 'settings', label: '系统设置', icon: 'overview', adminOnly: true }
+  { routeName: 'settings', label: '系统设置', icon: 'settings', adminOnly: true }
 ]
 
 /** 菜单分组：分组标题为空字符串时不渲染标题行 */
@@ -135,8 +135,8 @@ export function buildMenuOptions(
     {
       type: 'group',
       key: 'entry',
-      label: '',
-      children: GLOBAL_ENTRIES.filter((item) => !item.adminOnly || isAdmin).map((item) => toMenuOption(item))
+      label: '工作区',
+      children: GLOBAL_ENTRIES.filter((item) => item.routeName === 'overview' || item.routeName === 'agents').map(toMenuOption)
     } as MenuOption
   ]
 
@@ -155,7 +155,17 @@ export function buildMenuOptions(
     } as MenuOption)
   }
 
+  groups.push({
+    type: 'group', key: 'management', label: '管理',
+    children: GLOBAL_ENTRIES.filter((item) => item.routeName !== 'overview' && item.routeName !== 'agents' && (!item.adminOnly || isAdmin)).map(toMenuOption)
+  } as MenuOption)
   return groups
+}
+
+/** 切换服务器只跳目标运行时对应的列表；不把旧机器的资源名、路径或表单带过去。 */
+export function agentWorkspaceRoute(runtime: string, activeKey: string | null): string {
+  const items = runtime === 'kubernetes' ? K8S_OPERATION_ITEMS : AGENT_OPERATION_ITEMS
+  return items.find((item) => item.routeName === activeKey)?.routeName ?? items[0]!.routeName
 }
 
 /**

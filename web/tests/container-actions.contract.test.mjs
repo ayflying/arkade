@@ -5,8 +5,7 @@
  *
  * 这轮改动有三条容易被"改回去"的约定，测试就是钉住它们：
  *
- * 1. **列表页不再有行内操作按钮**：操作全部收进详情页。
- *    如果以后有人图省事把按钮加回列表，"多选 + 批量"的交互就会被两套入口撕开。
+ * 1. **列表页只提供行内工具**：单个容器生命周期操作仍在详情页。
  * 2. **批量重建默认不拉镜像**：拉取耗时不可控，会把整批卡在"没反应"的状态；
  *    拉最新镜像必须走详情页显式勾选。
  * 3. **重建会换容器 ID**：调用方必须用返回值替换旧引用，
@@ -37,7 +36,7 @@ const apiSrc = read('src', 'api', 'containers.ts')
 const composableSrc = read('src', 'composables', 'useContainers.ts')
 const confirmSrc = read('src', 'utils', 'confirm.ts')
 
-/* ───────── 列表页：去掉行内操作，改成多选 + 批量 + 搜索 ───────── */
+/* ───────── 列表页：工具入口 + 多选 + 批量 + 搜索 ───────── */
 
 check(
   '列表: 不再渲染行内操作组件',
@@ -45,10 +44,12 @@ check(
   '容器操作应只在详情页'
 )
 check(
-  '列表: 没有「操作」列',
-  !/title: '操作'/.test(listSrc),
-  '行内按钮会让多选交互被两套入口撕开'
+  '列表: 操作列只提供日志、终端与详情入口',
+  /title: '操作'/.test(listSrc) && /mode: 'logs'/.test(listSrc) && /mode: 'terminal'/.test(listSrc) &&
+    !/runBatch|execBatch|handleBatch/.test(listSrc.slice(listSrc.indexOf("title: '操作'"), listSrc.indexOf('async function handleRefresh')))
 )
+check('列表: 分类保留其他状态', /groups.other.length/.test(listSrc) && /row.state === 'exited'/.test(listSrc))
+check('列表: 切换分类重置分页并清理选择', /watch\(statusFilter,[\s\S]{0,80}page.value = 1[\s\S]{0,50}clearChecked/.test(listSrc))
 check(
   '列表: 有勾选列',
   /type: 'selection'/.test(listSrc),

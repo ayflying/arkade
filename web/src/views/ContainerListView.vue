@@ -4,36 +4,31 @@
  *
  * 职责（本轮调整后）：
  * - 顶部显示所属服务器信息（名称、状态、引擎），服务器离线时给出显著提示；
- * - 表格只做「浏览 + 勾选」：点名称进详情，单个容器的启停/重启/删除/重建
- *   全部收到详情页里，列表上不再放行内按钮；
+ * - 表格提供日志和终端入口，点名称进详情进行单个容器的生命周期操作；
  * - 支持多选后批量执行启动 / 停止 / 重启 / 删除 / 重建；
  * - 支持按名称、镜像、ID 模糊搜索。
- *
- * 为什么把行内操作收走：
- * 容器有 5 个操作按钮时，"操作"列要占 300px，窄屏只能横向滚动才能点；
- * 而且每个按钮都紧贴相邻行，误点概率高。操作集中到详情页后，
- * 列表可以专心承载"我在这一堆容器里找谁"这件事——所以同时补了搜索与多选。
  *
  * 数据来源拆分：
  * - Agent 信息来自 useAgentsStore；用户直接刷新本页时 store 可能为空，
  *   此时补拉一次服务器列表，保证能拿到在线状态（决定按钮是否可用）；
  * - 容器列表来自页面局部的 useContainers（页面卸载即释放）。
  */
-import { computed, h, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, h, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { NAlert, NButton, NDataTable, NInput, NSpace, NTag } from 'naive-ui'
+import { NAlert, NButton, NCheckbox, NDataTable, NDrawer, NDrawerContent, NEllipsis, NIcon, NInput, NPopover, NSpace, NTab, NTabs, NTag } from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
 import AgentStatusTag from '@/components/agent/AgentStatusTag.vue'
+import AppIcon from '@/components/common/AppIcon.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import TablePager from '@/components/common/TablePager.vue'
 import ContainerMetricCell from '@/components/container/ContainerMetricCell.vue'
 import ContainerPortCell from '@/components/container/ContainerPortCell.vue'
-import ContainerStateTag from '@/components/container/ContainerStateTag.vue'
+import ContainerListMetric from '@/components/container/ContainerListMetric.vue'
 import { useContainerMetrics } from '@/composables/useContainerMetrics'
 import { useContainers } from '@/composables/useContainers'
 import type { BatchOperation, BatchOutcome } from '@/composables/useContainers'
-import { clampPage, slicePage } from '@/composables/useLocalPager'
+import { clampPage, slicePage, TABLE_PAGE_SIZE } from '@/composables/useLocalPager'
 import { usePolling } from '@/composables/usePolling'
 import { useAgentsStore } from '@/stores/agents'
 import type { Container } from '@/types/container'
@@ -43,7 +38,10 @@ import { confirmAction, confirmWithOption } from '@/utils/confirm'
 import { toastError, toastSuccess, toastWarning } from '@/utils/feedback'
 import { formatAbsoluteTime, formatRelativeTime } from '@/utils/formatTime'
 import { useResponsiveColumns } from '@/utils/responsiveColumns'
-import { mapRuntime } from '@/utils/statusMap'
+import { mapContainerState, mapRuntime } from '@/utils/statusMap'
+
+const ContainerTerminal = defineAsyncComponent(() => import('@/components/container/ContainerTerminal.vue'))
+const ContainerDetailLogs = defineAsyncComponent(() => import('@/components/container/ContainerDetailLogs.vue'))
 
 const route = useRoute()
 const router = useRouter()
@@ -82,13 +80,20 @@ const online = computed(() => isAgentOnline(agent.value))
 const hasContainers = computed(() => containers.value.length > 0)
 const metrics = useContainerMetrics(agentId, hasContainers)
 
-function renderMetricCell(row: Container, group: 'resources' | 'network') {
-  return h(ContainerMetricCell, {
-    group,
+const showNetwork = ref(true)
+const showPorts = ref(true)
+const panel = ref<{ id: string; mode: 'logs' | 'terminal' } | null>(null)
+const target = computed(() => containers.value.find(row => row.id === panel.value?.id))
+
+function renderMetricCell(row: Container, group: 'cpu' | 'memory' | 'network') {
+  const props = {
     sample: metrics.byId.value.get(row.id),
     stale: metrics.byStaleId.value.has(row.id),
     emptyStatus: metrics.emptyStatus.value
-  })
+  }
+  return group === 'network'
+    ? h(ContainerMetricCell, { ...props, group })
+    : h(ContainerListMetric, { ...props, group, key: `${agentId.value}:${row.id}:${group}` })
 }
 
 /** 页面标题：优先服务器显示名（display_name → name），未知时退回 id */
@@ -106,7 +111,7 @@ const title = computed(() => (agent.value ? agentDisplayName(agent.value) : agen
  */
 const keyword = ref('')
 
-const filteredContainers = computed<Container[]>(() => {
+const matches = computed<Container[]>(() => {
   const q = keyword.value.trim().toLowerCase()
   if (q === '') return containers.value
   return containers.value.filter((c) => {
@@ -118,15 +123,18 @@ const filteredContainers = computed<Container[]>(() => {
   })
 })
 
-/** 顶部摘要：搜索时同时给出"命中几个"，否则用户以为容器丢了 */
-const summary = computed(() => {
-  const total = containers.value.length
-  const running = containers.value.filter((c) => c.state === 'running').length
-  const base = `共 ${total} 个容器，运行中 ${running} 个`
-  const q = keyword.value.trim()
-  if (q === '') return base
-  return `${base}；匹配「${q}」的 ${filteredContainers.value.length} 个`
+// 暂停、重启中、异常退出等状态不能误计为已停止。
+const statusFilter = ref('all')
+const groups = computed(() => {
+  const result: Record<string, Container[]> = { all: matches.value, running: [], stopped: [], other: [] }
+  for (const row of matches.value) {
+    if (row.state === 'running') result.running.push(row)
+    else if (row.state === 'exited' || row.state === 'stopped') result.stopped.push(row)
+    else result.other.push(row)
+  }
+  return result
 })
+const filteredContainers = computed(() => groups.value[statusFilter.value])
 
 /** 服务器离线提示里带上次心跳时间，帮助用户判断是刚掉线还是离线很久 */
 const lastSeenText = computed(() => {
@@ -341,7 +349,7 @@ async function execBatch(action: BatchOperation): Promise<void> {
  * 所有交互都通过下面的 handler 交给页面逻辑，列定义本身保持无副作用。
  *
  * 勾选列放在最左（fixed），方便窄屏横向滚动时始终能勾；
- * 操作列已移除，容器操作统一在详情页。
+ * 入口列只用于打开工具，不直接改变容器运行状态。
  */
 const columns = useResponsiveColumns(computed<DataTableColumns<Container>>(() => [
   {
@@ -352,9 +360,9 @@ const columns = useResponsiveColumns(computed<DataTableColumns<Container>>(() =>
     disabled: () => !rowSelectable()
   },
   {
-    title: '名称',
+    title: '容器名称',
     key: 'name',
-    minWidth: 180,
+    minWidth: 158,
     ellipsis: { tooltip: true },
     /*
      * 名称可点击进详情。详情页承载全部操作，
@@ -362,15 +370,15 @@ const columns = useResponsiveColumns(computed<DataTableColumns<Container>>(() =>
      */
     render: (row) =>
       h(
-        'a',
-        { class: 'arkade-link arkade-cell-name', onClick: () => goDetail(row.id) },
+        'button',
+        { type: 'button', class: 'arkade-link arkade-cell-name', onClick: () => goDetail(row.id) },
         row.name !== '' ? row.name : row.id
       )
   },
   {
     title: '镜像',
     key: 'image',
-    minWidth: 220,
+    minWidth: 162,
     ellipsis: { tooltip: true },
     /*
      * 镜像用 12px 等宽（技术标识档），与编排详情里的容器表保持一致。
@@ -382,41 +390,57 @@ const columns = useResponsiveColumns(computed<DataTableColumns<Container>>(() =>
   {
     title: '状态',
     key: 'state',
-    width: 170,
-    render: (row) =>
-      h('span', { class: 'state-cell' }, [
-        h(ContainerStateTag, { state: row.state }),
-        // 后端 status 是 "Up 3 hours" 这类运行时描述，作为补充信息展示
-        row.status !== '' ? h('span', { class: 'state-cell__detail' }, row.status) : null
+    width: 126,
+    render: (row) => {
+      const state = mapContainerState(row.state)
+      return h('span', { class: 'state-cell' }, [
+        h('span', { class: `state-cell__label is-${state.type}` }, state.label),
+        row.status ? h('span', { class: 'state-cell__detail', title: row.status }, row.status) : null
       ])
+    }
   },
   {
-    title: '资源用量',
-    key: 'resourceMetrics',
-    width: 146,
-    render: (row) => renderMetricCell(row, 'resources')
+    title: 'CPU', key: 'cpu', width: 144,
+    render: (row) => renderMetricCell(row, 'cpu')
   },
   {
+    title: '内存', key: 'memory', width: 108,
+    render: (row) => renderMetricCell(row, 'memory')
+  },
+  ...(showNetwork.value ? [{
     title: '网络速率',
     key: 'networkMetrics',
-    width: 156,
-    render: (row) => renderMetricCell(row, 'network')
-  },
-  {
+    width: 144,
+    render: (row: Container) => renderMetricCell(row, 'network')
+  }] : []),
+  ...(showPorts.value ? [{
     title: '端口',
     key: 'ports',
-    minWidth: 220,
+    minWidth: 146,
     /*
      * 不再显示后端原始的 ports 文本：其中 0.0.0.0 是通配绑定，
      * 拼成链接必然打不开。改为按结构化 published_ports 渲染，
      * 只有确定可达的才做成链接（规则见 utils/portLinks）。
      */
-    render: (row) =>
+    render: (row: Container) =>
       h(ContainerPortCell, {
         container: row,
         agentId: agentId.value,
         directAddress: currentAgentDirectAddress.value
       })
+  }] : []),
+  {
+    title: '操作', key: 'tools', width: 132, fixed: 'right',
+    render: (row) => h('div', { class: 'row-tools' }, [
+      h(NButton, { text: true, type: 'primary', disabled: !online.value,
+        onClick: () => { panel.value = { id: row.id, mode: 'logs' } }
+      }, () => '日志'),
+      row.state === 'running'
+        ? h(NButton, { text: true, type: 'primary', disabled: !online.value,
+          onClick: () => { panel.value = { id: row.id, mode: 'terminal' } }
+        }, () => '终端')
+        : h(NButton, { text: true, type: 'primary', onClick: () => goDetail(row.id) }, () => '详情')
+    ])
   }
 ]))
 
@@ -494,10 +518,18 @@ watch(
 /** 输入关键词时回到第 1 页：否则可能停在一个空页上，看起来像"没搜到" */
 watch(keyword, () => {
   page.value = 1
+  clearChecked()
+})
+
+watch(statusFilter, () => {
+  page.value = 1
+  clearChecked()
 })
 
 /** 切换服务器回到第 1 页并清空勾选：另一台机器是另一批容器 */
 watch(agentId, () => {
+  panel.value = null
+  statusFilter.value = 'all'
   page.value = 1
   clearChecked()
 })
@@ -505,33 +537,11 @@ watch(agentId, () => {
 
 <template>
   <div class="container-list-page">
-    <page-header :title="title" :subtitle="summary">
+    <page-header title="容器管理">
       <template #actions>
-        <n-button size="small" quaternary @click="goBack">返回</n-button>
-        <n-button size="small" :loading="loading" @click="handleRefresh(true)">刷新</n-button>
+        <n-button size="small" quaternary @click="goBack">返回服务器列表</n-button>
       </template>
     </page-header>
-
-    <!-- 服务器信息条：把在线状态与引擎版本摆在标题下方，替代「进页面才知道离不离线」 -->
-    <div class="agent-meta">
-      <n-space align="center" :size="12">
-        <span class="agent-meta__label">服务器状态</span>
-        <agent-status-tag v-if="agent" :status="agent.status" />
-        <n-tag v-else size="small" :bordered="false">信息未加载</n-tag>
-
-        <span class="agent-meta__label">引擎</span>
-        <span class="agent-meta__value">
-          {{ agent ? mapRuntime(agent.runtime) : '—' }}
-          <span v-if="agent?.runtime_version" class="agent-meta__version">{{ agent.runtime_version }}</span>
-        </span>
-
-        <span class="agent-meta__label">Agent 版本</span>
-        <span class="agent-meta__value">{{ agent?.version || '—' }}</span>
-
-        <span class="agent-meta__label">最后心跳</span>
-        <span class="agent-meta__value">{{ agent ? lastSeenText : '—' }}</span>
-      </n-space>
-    </div>
 
     <!-- 离线警示：明确告诉用户「操作会失败」，而不是让按钮静默变灰 -->
     <n-alert v-if="agent && !online" type="warning" class="page-alert" :bordered="false">
@@ -547,19 +557,51 @@ watch(agentId, () => {
       </n-button>
     </div>
 
-    <!--
-      工具栏：搜索 + 批量操作。
-      搜索常驻（找容器是高频动作）；批量按钮只在有勾选时出现，
-      没勾选时显示一行提示，避免一排灰按钮让人以为功能坏了。
-    -->
     <div class="list-toolbar">
-      <n-input
-        v-model:value="keyword"
-        class="list-toolbar__search"
-        size="small"
-        clearable
-        placeholder="搜索名称 / 镜像 / ID"
-      />
+      <n-button type="primary" @click="router.push({ name: 'agent-stack-create', params: { id: agentId } })">
+        <template #icon><n-icon><app-icon name="plus" /></n-icon></template>
+        新建编排
+      </n-button>
+      <n-popover trigger="click" placement="bottom-start">
+        <template #trigger>
+          <n-button quaternary class="agent-trigger">
+            <n-ellipsis style="max-width: 144px">{{ title }}</n-ellipsis>
+            <agent-status-tag v-if="agent" :status="agent.status" />
+            <n-tag v-else size="small" :bordered="false">信息未加载</n-tag>
+          </n-button>
+        </template>
+        <n-space vertical>
+          <span>引擎：{{ agent ? mapRuntime(agent.runtime) : '—' }} {{ agent?.runtime_version }}</span>
+          <span>Agent 版本：{{ agent?.version || '—' }}</span>
+          <span>最后心跳：{{ agent ? lastSeenText : '—' }}</span>
+        </n-space>
+      </n-popover>
+      <div class="list-toolbar__filters">
+        <n-input v-model:value="keyword" :disabled="batchBusy" clearable placeholder="搜索名称 / 镜像 / ID">
+          <template #prefix>
+            <svg width="17" height="17" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7" fill="none" aria-hidden="true">
+              <circle cx="10" cy="10" r="7" /><path d="M15 15L21 21" />
+            </svg>
+          </template>
+        </n-input>
+        <n-popover trigger="click" placement="bottom-end">
+          <template #trigger><n-button>显示列</n-button></template>
+          <n-space vertical>
+            <n-checkbox v-model:checked="showNetwork">网络速率</n-checkbox>
+            <n-checkbox v-model:checked="showPorts">端口</n-checkbox>
+          </n-space>
+        </n-popover>
+        <n-button :loading="loading" title="刷新" aria-label="刷新容器列表" @click="handleRefresh(true)">
+          <template #icon><n-icon><app-icon name="refresh" /></n-icon></template>
+        </n-button>
+      </div>
+    </div>
+    <n-tabs v-model:value="statusFilter" type="line" class="status-tabs">
+      <n-tab name="all" :disabled="batchBusy">全部 {{ groups.all.length }}</n-tab>
+      <n-tab name="running" :disabled="batchBusy">运行中 {{ groups.running.length }}</n-tab>
+      <n-tab name="stopped" :disabled="batchBusy">已停止 {{ groups.stopped.length }}</n-tab>
+      <n-tab v-if="groups.other.length || statusFilter === 'other'" name="other" :disabled="batchBusy">其他 {{ groups.other.length }}</n-tab>
+    </n-tabs>
       <div v-if="checkedCount > 0" class="list-toolbar__actions">
         <span class="list-toolbar__count">已选 {{ checkedCount }} 个</span>
         <n-button
@@ -608,10 +650,6 @@ watch(agentId, () => {
           取消选择
         </n-button>
       </div>
-      <span v-else class="list-toolbar__hint">
-        勾选容器后可批量启动 / 停止 / 重启 / 删除 / 重建；单个容器的操作在详情页
-      </span>
-    </div>
 
     <!--
       表格容器：窄屏下列宽总和超出视口，
@@ -623,16 +661,16 @@ watch(agentId, () => {
         左右滑动查看容器指标与端口
       </p>
       <n-data-table
-        v-if="containers.length > 0 || loading"
+        v-if="filteredContainers.length > 0 || loading"
         :columns="columns"
         :data="pagedContainers"
         :loading="loading"
         :row-key="(row: Container) => row.id"
         :checked-row-keys="checkedIds"
         :bordered="false"
-        :single-line="false"
+        single-line
         size="medium"
-        :scroll-x="1182"
+        :scroll-x="874 + (showNetwork ? 144 : 0) + (showPorts ? 146 : 0)"
         @update:checked-row-keys="handleCheckedChange"
       />
       <!--
@@ -641,11 +679,11 @@ watch(agentId, () => {
         以为自己搜错了，或者以为容器被删了。
       -->
       <empty-state
-        v-else-if="loaded && filteredContainers.length === 0 && keyword.trim() !== ''"
-        :description="`没有匹配「${keyword.trim()}」的容器`"
+        v-else-if="loaded && containers.length > 0"
+        :description="keyword.trim() ? `当前分类没有匹配「${keyword.trim()}」的容器` : '当前分类暂无容器'"
       >
         <template #extra>
-          <n-button size="small" @click="keyword = ''">清空搜索</n-button>
+          <n-button size="small" @click="keyword = ''; statusFilter = 'all'">清空筛选</n-button>
         </template>
       </empty-state>
       <empty-state
@@ -666,34 +704,23 @@ watch(agentId, () => {
         v-if="filteredContainers.length > 0"
         v-model:page="page"
         :item-count="filteredContainers.length"
-        unit="个"
+        unit="个容器"
       />
+      <p v-if="filteredContainers.length && filteredContainers.length <= TABLE_PAGE_SIZE" class="table-count">共 {{ filteredContainers.length }} 个容器</p>
     </div>
+    <n-drawer :show="!!panel && !!target" width="min(920px, 100vw)" @update:show="panel = null">
+      <n-drawer-content v-if="target && panel" closable :title="`${panel.mode === 'logs' ? '日志' : '终端'} · ${target.name || target.id}`">
+        <container-detail-logs v-if="panel.mode === 'logs'" :key="target.id" :agent-id="agentId" :container-id="target.id" :name="target.name" />
+        <container-terminal v-else :key="target.id" :agent-id="agentId" :container-id="target.id" :state="target.state" :agent="agent" active />
+      </n-drawer-content>
+    </n-drawer>
   </div>
 </template>
 
 <style scoped>
-.agent-meta {
-  margin-bottom: 12px;
-  padding: 10px 14px;
-  background: var(--arkade-surface-bg);
-  border-radius: 8px;
-  font-size: 13px;
-  color: var(--arkade-text-secondary);
-}
-
-.agent-meta__label {
-  color: var(--arkade-text-tertiary);
-}
-
-.agent-meta__value {
-  color: var(--arkade-text-primary);
-}
-
-.agent-meta__version {
-  color: var(--arkade-text-tertiary);
-  margin-left: 4px;
-}
+.container-list-page { min-width: 0; }
+.agent-trigger :deep(.n-button__content) { gap: 8px; }
+.status-tabs { margin-bottom: 16px; }
 
 .page-alert {
   display: flex;
@@ -710,11 +737,6 @@ watch(agentId, () => {
   flex-shrink: 0;
 }
 
-/*
- * 工具栏：搜索固定宽度靠左，批量按钮跟随在右。
- * 用 flex-wrap 让窄屏时按钮换行而不是被挤出视口——
- * 批量按钮一共 6 个，窄屏硬排会把"删除"挤到看不见的地方。
- */
 .list-toolbar {
   display: flex;
   align-items: center;
@@ -723,12 +745,21 @@ watch(agentId, () => {
   margin-bottom: 12px;
 }
 
-.list-toolbar__search {
-  width: 260px;
-  flex-shrink: 0;
+.list-toolbar__filters {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: min(100%, 406px);
+  margin-left: auto;
+}
+.list-toolbar__filters :deep(.n-input) { min-width: 0; }
+@media (max-width: 820px) {
+  .list-toolbar__filters { width: 100%; }
+  .list-toolbar { gap: 8px; }
 }
 
 .list-toolbar__actions {
+  margin-bottom: 12px;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -741,17 +772,27 @@ watch(agentId, () => {
   margin-right: 2px;
 }
 
-.list-toolbar__hint {
-  font-size: 12px;
-  color: var(--arkade-text-tertiary);
+.table-count {
+  padding: 16px 0;
+  margin: 0;
+  font-size: 13px;
+  color: var(--arkade-text-secondary);
 }
 
-.table-card {
-  background: var(--arkade-surface-bg);
-  border-radius: 8px;
-  padding: 8px 8px 0;
-  box-shadow: 0 1px 2px rgba(31, 34, 37, 0.04);
+.table-card :deep(.n-data-table-td) { padding-block: 8px; height: 56px; }
+.table-card :deep(.row-tools) { display: flex; gap: 18px; }
+.table-card :deep(.row-tools button) { min-height: 34px; }
+.table-card :deep(.arkade-cell-name) {
+  background: transparent;
+  padding: 0;
+  border: none;
+  color: var(--arkade-text-primary);
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
 }
+.table-card :deep(.arkade-cell-name:hover) { color: var(--arkade-primary); }
+.table-card :deep(.arkade-cell-mono) { color: var(--arkade-text-secondary); }
 
 .table-skeleton {
   padding: 48px 0;
@@ -761,13 +802,24 @@ watch(agentId, () => {
 
 /* 状态列：徽标 + 后端运行时描述两行展示 */
 :deep(.state-cell) {
+  max-width: 100%;
   display: inline-flex;
   flex-direction: column;
   align-items: flex-start;
   gap: 2px;
 }
+:deep(.state-cell__label) { display: inline-flex; align-items: center; gap: 7px; color: var(--arkade-text-secondary); }
+:deep(.state-cell__label::before) { content: ''; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+:deep(.is-success) { color: var(--arkade-success); }
+:deep(.is-warning) { color: var(--arkade-warning-text); }
+:deep(.is-error) { color: var(--arkade-danger); }
+:deep(.is-info) { color: var(--arkade-primary); }
 
 :deep(.state-cell__detail) {
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   font-size: 12px;
   color: var(--arkade-text-tertiary);
 }

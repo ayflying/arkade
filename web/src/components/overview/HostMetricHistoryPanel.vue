@@ -31,6 +31,7 @@ import {
 const props = defineProps<{
   agents: Agent[]
   activeAgentId: string
+  refreshKey: number
 }>()
 
 const emit = defineEmits<{
@@ -45,13 +46,14 @@ const PRESETS: { value: Exclude<HostMetricRangePreset, 'custom'>; label: string 
 ]
 
 const COLORS = {
-  primary: '#2080f0',
-  success: '#18a058',
-  warning: '#f0a020',
+  primary: 'var(--arkade-primary)',
+  success: 'var(--arkade-success)',
+  warning: 'var(--arkade-warning)',
   purple: '#7c5cff'
 }
 
 const preset = ref<HostMetricRangePreset>('24h')
+const expanded = ref(false)
 const customRange = ref<[number, number] | null>(null)
 const zoomWindow = ref<{ from: number; to: number } | null>(null)
 const rangeError = ref('')
@@ -151,9 +153,15 @@ function resetZoom(): void {
   void fetchHistory()
 }
 
+watch(() => props.refreshKey, () => { void fetchHistory() })
+
 watch(
   () => props.activeAgentId,
   () => {
+    // 单机与全局不可共用上一条曲线，即使切换时新请求失败。
+    controller?.abort()
+    loading.value = false
+    data.value = null
     zoomWindow.value = null
     if (!customRange.value) {
       const win = presetRangeWindow('24h')
@@ -218,6 +226,8 @@ const usageSeries = computed<ChartSeries[]>(() => [
   }
 ])
 
+const trendSeries = computed(() => [cpuSeries.value[0]!, usageSeries.value[0]!])
+
 const diskIoHourlySeries = computed<ChartSeries[]>(() => [
   {
     label: '读取（估算/时）',
@@ -249,9 +259,26 @@ const emptyHint = '该时间段暂无每小时历史记录（节点上线后系�
 
 <template>
   <section class="history-panel" aria-labelledby="host-history-heading">
+    <div class="history-panel__overview">
+      <div class="trend">
+        <div class="chart-card__head">
+          <h2 id="host-history-heading">资源趋势</h2>
+          <span class="period">{{ zoomWindow ? '缩放区间' : PRESETS.find(item => item.value === preset)?.label ?? '自定义区间' }}（按小时）</span>
+          <span class="chart-card__legend">
+            <i :style="{ background: COLORS.primary }" />CPU
+            <i :style="{ background: COLORS.success }" />内存
+          </span>
+        </div>
+        <n-spin :show="loading">
+          <n-alert v-if="errorText" type="error" :bordered="false">{{ errorText }}</n-alert>
+          <time-series-chart v-else :points="points" :series="trendSeries" :from="chartFrom" :to="chartTo"
+            :y-max="100" :height="210" :format="formatPercent" :empty-text="emptyHint" @zoom="handleZoom" />
+        </n-spin>
+      </div>
+      <slot name="ranking" />
+    </div>
     <header class="history-panel__head">
       <div class="history-panel__title-row">
-        <h2 id="host-history-heading">每小时资源与数据使用量</h2>
         <n-select
           class="history-panel__agent-select"
           size="small"
@@ -261,7 +288,7 @@ const emptyHint = '该时间段暂无每小时历史记录（节点上线后系�
           placeholder="全部服务器"
           @update:value="(v: string | null) => emit('update:activeAgentId', v ?? '')"
         />
-        <n-tag v-if="data" size="small" :bordered="false" type="info">
+        <n-tag v-if="expanded && data" size="small" :bordered="false" type="info">
           按小时聚合 · 最多 {{ data.retention_days || HOST_HISTORY_MAX_DAYS }} 天
         </n-tag>
       </div>
@@ -279,7 +306,12 @@ const emptyHint = '该时间段暂无每小时历史记录（节点上线后系�
           </n-button>
         </n-button-group>
 
-        <div class="history-panel__custom">
+        <n-button size="small" :aria-expanded="expanded" @click="expanded = !expanded">
+          {{ expanded ? '收起详情' : '详细趋势与自定义时间' }}
+        </n-button>
+        <n-button v-if="zoomWindow" size="small" @click="resetZoom">重置缩放</n-button>
+        <n-button size="small" :loading="loading" @click="fetchHistory">刷新曲线</n-button>
+        <div v-if="expanded" class="history-panel__custom">
           <n-date-picker
             v-model:value="customRange"
             type="datetimerange"
@@ -292,8 +324,6 @@ const emptyHint = '该时间段暂无每小时历史记录（节点上线后系�
           <n-button size="small" type="primary" secondary :loading="loading" @click="queryCustomRange">
             查询
           </n-button>
-          <n-button v-if="zoomWindow" size="small" @click="resetZoom">重置缩放</n-button>
-          <n-button size="small" :loading="loading" @click="fetchHistory">刷新</n-button>
         </div>
       </div>
     </header>
@@ -301,10 +331,7 @@ const emptyHint = '该时间段暂无每小时历史记录（节点上线后系�
     <n-alert v-if="rangeError" type="warning" :bordered="false" class="history-panel__alert">
       {{ rangeError }}
     </n-alert>
-    <n-alert v-else-if="errorText" type="error" :bordered="false" class="history-panel__alert">
-      {{ errorText }}
-    </n-alert>
-
+    <template v-if="expanded && !errorText">
     <div class="history-panel__summary">
       <div class="summary-chip">
         <span class="summary-chip__label">区间估算网络流量</span>
@@ -420,15 +447,21 @@ const emptyHint = '该时间段暂无每小时历史记录（节点上线后系�
         </article>
       </div>
     </n-spin>
+    </template>
   </section>
 </template>
 
 <style scoped>
 .history-panel {
-  margin-top: 22px;
-  padding-top: 18px;
-  border-top: 1px solid var(--arkade-border-color);
+  padding-block: 24px 18px;
+  border-bottom: 1px solid var(--arkade-border-color);
 }
+.history-panel__overview { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(280px, 1fr); gap: 3cqi; margin-bottom: 16px; }
+.period { color: var(--arkade-text-secondary); font-size: 13px; margin-right: auto; }
+.trend h2 { margin: 0; font-size: 18px; }
+.trend .chart-card__head { margin-bottom: 15px; gap: 12px; }
+.trend .chart-card__legend { font-size: 13px; }
+.trend { min-width: 0; }
 
 .history-panel__head {
   display: flex;
@@ -446,15 +479,8 @@ const emptyHint = '该时间段暂无每小时历史记录（节点上线后系�
   flex-wrap: wrap;
 }
 
-.history-panel__title-row h2 {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--arkade-text-primary);
-}
-
 .history-panel__agent-select {
-  width: 210px;
+  width: min(210px, 100%);
 }
 
 .history-panel__controls {
@@ -469,7 +495,9 @@ const emptyHint = '该时间段暂无每小时历史记录（节点上线后系�
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
+  flex-basis: 100%;
 }
+.history-panel__custom :deep(.n-date-picker), .history-panel__controls, .history-panel__title-row { min-width: 0; max-width: 100%; }
 
 .history-panel__alert {
   margin-bottom: 12px;
@@ -525,6 +553,7 @@ const emptyHint = '该时间段暂无每小时历史记录（节点上线后系�
 
 .chart-card__head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
@@ -554,7 +583,8 @@ const emptyHint = '该时间段暂无每小时历史记录（节点上线后系�
   margin-right: 3px;
 }
 
-@media (max-width: 900px) {
+@container (max-width: 820px) {
+  .history-panel__overview,
   .history-grid {
     grid-template-columns: minmax(0, 1fr);
   }

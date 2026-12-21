@@ -47,7 +47,7 @@ async function loadTs(relPath) {
   return import(`data:text/javascript;base64,${Buffer.from(rewritten, 'utf8').toString('base64')}`)
 }
 
-const { buildMenuOptions, AGENT_OPERATION_ITEMS, isGlobalMenuKey, resolveActiveMenuKey } = await loadTs(
+const { buildMenuOptions, AGENT_OPERATION_ITEMS, isGlobalMenuKey, resolveActiveMenuKey, agentWorkspaceRoute } = await loadTs(
   'src/layouts/menuConfig.ts'
 )
 
@@ -277,7 +277,7 @@ function groupLabelTitle(options, key) {
   )
 }
 
-/* ───────── 9. 个人设置仅从顶栏进入 ───────── */
+/* ───────── 9. 个人设置仅从账户菜单进入 ───────── */
 
 {
   for (const isAdmin of [false, true]) {
@@ -290,7 +290,18 @@ function groupLabelTitle(options, key) {
   check('编排详情页高亮编排菜单', resolveActiveMenuKey('agent-stack-detail') === 'agent-stacks')
   check('存储卷文件页高亮存储卷菜单', resolveActiveMenuKey('agent-volume-files') === 'agent-volumes')
   const userMenu = readFileSync(join(SRC_ROOT, 'components', 'common', 'UserMenu.vue'), 'utf8')
-  check('右上角下拉保留个人设置', /key: 'account', label: '个人设置'/.test(userMenu))
+  check('账户下拉保留个人设置', /key: 'account', label: '个人设置'/.test(userMenu))
+}
+
+{
+  check('切换容器详情仅进入新服务器容器列表', agentWorkspaceRoute('docker', resolveActiveMenuKey('agent-container-detail')) === 'agent-containers')
+  check('切换编排编辑器不继承旧草稿路由', agentWorkspaceRoute('podman', resolveActiveMenuKey('agent-stack-create')) === 'agent-stacks')
+  check('切换至集群回到应用编排', agentWorkspaceRoute('kubernetes', 'agent-images') === 'agent-k8s-stacks')
+  check('同类集群沿用列表位置', agentWorkspaceRoute('kubernetes', 'agent-k8s-pods') === 'agent-k8s-pods')
+  check('从全局页进入默认编排', agentWorkspaceRoute('docker', null) === 'agent-stacks')
+  const visible = admin => buildMenuOptions('ag-1', 'A', admin).flatMap(group => group.children.map(child => child.key))
+  check('管理分组遵循用户权限', !visible(false).includes('users') && visible(true).includes('users'))
+  check('普通用户保留审计及服务器入口', visible(false).includes('audit') && visible(false).includes('agents'))
 }
 
 /* ───────── 结果 ───────── */

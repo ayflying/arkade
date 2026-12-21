@@ -108,10 +108,6 @@ onUnmounted(() => {
     <page-header title="新建编排" :subtitle="`在 ${displayName} 上创建新的 Kubernetes 应用编排`">
       <template #actions>
         <n-button size="small" :disabled="submitting" @click="goBack">返回列表</n-button>
-        <n-button size="small" :loading="submitting" @click="handleSubmit(false)">仅保存草稿</n-button>
-        <n-button size="small" type="primary" :loading="submitting" @click="handleSubmit(true)">
-          创建并部署
-        </n-button>
       </template>
     </page-header>
 
@@ -134,7 +130,7 @@ onUnmounted(() => {
       :name-pattern="NAME_PATTERN"
       :name-pattern-message="NAME_PATTERN_MESSAGE"
       content-label="manifest.yaml（支持 --- 多文档）"
-      content-hint="直接粘贴或编辑多文档 YAML；支持 ${VAR} 或 ${VAR:-默认值} 引用下方 .env 变量"
+      content-hint="支持 ${VAR} 或 ${VAR:-默认值} 引用环境变量标签中的 .env 变量"
       content-aria-label="Kubernetes YAML 编排内容"
       content-empty-message="请填写 Kubernetes YAML 内容"
       :disabled="submitting"
@@ -148,6 +144,10 @@ onUnmounted(() => {
             <n-input v-model:value="form.note" placeholder="例如 首次部署 v1" :disabled="submitting" />
           </n-form-item>
         </div>
+      </template>
+      <template #footer>
+        <n-button type="primary" :loading="submitting" @click="handleSubmit(true)">创建并部署</n-button>
+        <n-button :loading="submitting" @click="handleSubmit(false)">仅保存草稿</n-button>
       </template>
     </stack-create-form>
   </div>

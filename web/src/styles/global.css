@@ -23,26 +23,26 @@
   color-scheme: light;
 
   /* 背景层次：页面 < 卡片 < 卡片内的次级块 */
-  --arkade-page-bg: #f5f7fa;
+  --arkade-page-bg: #f5f8fc;
   --arkade-surface-bg: #ffffff;
-  --arkade-surface-bg-subtle: #fafbfd;
-  --arkade-surface-bg-hover: #f2f5f9;
+  --arkade-surface-bg-subtle: #f5f8fc;
+  --arkade-surface-bg-hover: #f0f5ff;
 
   /* 文字层次：主标题 / 正文 / 辅助说明 / 禁用 */
-  --arkade-text-primary: #1f2225;
-  --arkade-text-secondary: #4a4f56;
-  --arkade-text-tertiary: #8b9099;
+  --arkade-text-primary: #17263d;
+  --arkade-text-secondary: #394d67;
+  --arkade-text-tertiary: #586b84;
   --arkade-text-disabled: #b5b9c0;
 
   /* 描边 */
-  --arkade-border-color: #eef0f3;
-  --arkade-border-strong: #d8dee9;
+  --arkade-border-color: #dce4ef;
+  --arkade-border-strong: #cbd6e5;
 
   /* 语义色：主色 / 成功 / 警告 / 危险 */
-  --arkade-primary: #2080f0;
-  --arkade-primary-hover: #4098fc;
-  --arkade-primary-pressed: #1060c9;
-  --arkade-success: #18a058;
+  --arkade-primary: #215ee9;
+  --arkade-primary-hover: #194fcf;
+  --arkade-primary-pressed: #153faa;
+  --arkade-success: #067857;
   --arkade-success-soft-bg: #eef7f3;
   --arkade-warning: #f0a020;
   --arkade-warning-text: #b25e00;
@@ -90,23 +90,23 @@
 :root[data-theme='dark'] {
   color-scheme: dark;
 
-  --arkade-page-bg: #14161a;
-  --arkade-surface-bg: #1c1f26;
-  --arkade-surface-bg-subtle: #23262e;
-  --arkade-surface-bg-hover: #262a33;
+  --arkade-page-bg: #101824;
+  --arkade-surface-bg: #172231;
+  --arkade-surface-bg-subtle: #1c2a3c;
+  --arkade-surface-bg-hover: #22344c;
 
-  --arkade-text-primary: #e8eaed;
-  --arkade-text-secondary: #b6bcc6;
-  --arkade-text-tertiary: #868d99;
+  --arkade-text-primary: #e6eef9;
+  --arkade-text-secondary: #c0cde0;
+  --arkade-text-tertiary: #9daec6;
   --arkade-text-disabled: #5b626d;
 
-  --arkade-border-color: #2c313a;
-  --arkade-border-strong: #3a4048;
+  --arkade-border-color: #2c3c51;
+  --arkade-border-strong: #425570;
 
-  --arkade-primary: #4a9eff;
-  --arkade-primary-hover: #6bb0ff;
-  --arkade-primary-pressed: #2f80e0;
-  --arkade-success: #37b26e;
+  --arkade-primary: #83adff;
+  --arkade-primary-hover: #a0c1ff;
+  --arkade-primary-pressed: #6798ef;
+  --arkade-success: #58d6aa;
   --arkade-success-soft-bg: #17281f;
   --arkade-warning: #e0a63a;
   --arkade-warning-text: #f0c070;
@@ -141,8 +141,12 @@ body,
   padding: 0;
 }
 
-body {
+html, body {
   background: var(--arkade-page-bg);
+}
+
+body {
+  font-family: 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', system-ui, sans-serif;
   color: var(--arkade-text-primary);
   -webkit-font-smoothing: antialiased;
   /*
@@ -152,7 +156,22 @@ body {
    */
   overflow-x: hidden;
   /* 切换主题时给一个短过渡，避免整页突然闪白/闪黑 */
-  transition: background-color 0.2s ease, color 0.2s ease;
+  transition: background-color 160ms ease-out, color 160ms ease-out;
+}
+
+:where(button, a, [role='button'], [role='tab']):focus-visible {
+  outline: 2px solid var(--arkade-primary);
+  outline-offset: 2px;
+}
+
+.n-data-table, .n-pagination {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body, .n-button, .n-menu-item-content, .n-tabs-tab, .n-data-table-td {
+    transition-duration: 0s !important;
+  }
 }
 
 /* 细滚动条：日志抽屉内容很长，默认滚动条太粗会显得笨重 */
@@ -433,7 +452,7 @@ body {
 
 /* 卡片内的小标题（"服务器状态""最近操作"这类分区标题） */
 .arkade-section-title {
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 600;
   color: var(--arkade-text-primary);
   margin-bottom: 8px;

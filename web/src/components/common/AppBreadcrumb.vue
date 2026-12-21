@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { NBreadcrumb, NBreadcrumbItem } from 'naive-ui'
+import AppIcon from './AppIcon.vue'
 import { useCurrentAgent } from '@/composables/useCurrentAgent'
 import { buildBreadcrumbs } from '@/router/breadcrumbs'
 
@@ -22,52 +22,64 @@ const allItems = computed(() => buildBreadcrumbs(
   (to) => router.resolve(to).meta
 ))
 
-// 手机端保持现有紧凑布局，只展示当前页。
-const visibleItems = computed(() => props.compact ? allItems.value.slice(-1) : allItems.value)
-
-/** 手机档且确实被裁剪时，在最后一级前加点号提示 */
-const hasHiddenPrefix = computed<boolean>(() => props.compact && allItems.value.length > 1)
+// 服务器列表已有侧栏入口。手机优先保留当前机器名，避免在详情页分不清操作目标。
+const visibleItems = computed(() => {
+  if (!agentId.value) return allItems.value
+  const items = allItems.value.slice(1)
+  return props.compact ? [items[0]!, items[items.length - 1]!] : items
+})
 </script>
 
 <template>
-  <n-breadcrumb class="crumbs">
-    <n-breadcrumb-item v-if="hasHiddenPrefix">
-      <span class="crumbs__ellipsis">…</span>
-    </n-breadcrumb-item>
-    <n-breadcrumb-item v-for="(item, index) in visibleItems" :key="index">
-      <router-link v-if="item.to" :to="item.to" class="crumbs__link">{{ item.label }}</router-link>
-      <span v-else class="crumbs__current" :aria-current="index === visibleItems.length - 1 ? 'page' : undefined">{{ item.label }}</span>
-    </n-breadcrumb-item>
-  </n-breadcrumb>
+  <nav class="crumbs" aria-label="当前位置">
+    <template v-for="(item, index) in visibleItems" :key="index">
+      <app-icon v-if="index" name="chevron-right" />
+      <router-link v-if="item.to" :to="item.to" :title="item.label">{{ item.label }}</router-link>
+      <span v-else :title="item.label" :aria-current="index === visibleItems.length - 1 ? 'page' : undefined">{{ item.label }}</span>
+    </template>
+  </nav>
 </template>
 
 <style scoped>
 .crumbs {
-  font-size: 13px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  color: var(--arkade-text-secondary);
   /* 面包屑可能在窄屏被挤压：允许收缩并隐藏溢出，不撑破顶栏 */
   min-width: 0;
   overflow: hidden;
 }
 
-.crumbs__link {
-  color: var(--arkade-primary);
+.crumbs a {
+  color: inherit;
   text-decoration: none;
 }
 
-.crumbs__link:hover {
+.crumbs a:hover {
+  color: var(--arkade-primary);
   text-decoration: underline;
 }
 
-.crumbs__current {
-  color: var(--arkade-text-secondary);
+.crumbs [aria-current] {
+  color: var(--arkade-text-primary);
+  font-weight: 500;
 }
 
-.crumbs__ellipsis {
-  color: var(--arkade-text-disabled);
+.crumbs svg {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
 }
 
 /* 面包屑单级文字过长时省略，避免长机器名把顶栏撑破 */
-.crumbs :deep(.n-breadcrumb-item) {
+.crumbs a, .crumbs span {
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
+}
+@media (max-width: 767.98px) {
+  .crumbs { gap: 3px; font-size: 13px; }
 }
 </style>

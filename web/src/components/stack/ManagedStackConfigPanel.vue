@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from 'vue'
 import { NAlert, NButton, NSpin, NTooltip } from 'naive-ui'
-import CodeEditor from '@/components/common/CodeEditor.vue'
+import StackFileEditor from './StackFileEditor.vue'
 import StackEnvEditor from './StackEnvEditor.vue'
 import StackProfilesEditor from './StackProfilesEditor.vue'
 import StackOperationModal from './StackOperationModal.vue'
@@ -139,21 +139,21 @@ function openDeployModal(): void {
       </div>
       <n-alert v-if="config.saveError.value" type="error">{{ config.saveError.value }}</n-alert>
       <n-alert v-if="config.syncWarning.value" type="warning">{{ config.syncWarning.value }}</n-alert>
-      <label for="managed-compose">compose.yml</label>
-      <code-editor
-        id="managed-compose"
+      <stack-file-editor
+        label="compose.yml"
         v-model="config.content.value"
-        aria-label="compose.yml 内容"
+        editor-label="compose.yml 内容"
         :disabled="config.saving.value"
-        :min-height="340"
-        :max-height="560"
-      />
+      >
+        <template #env>
+          <stack-env-editor v-model="config.envContent.value" :disabled="config.saving.value" default-open />
+        </template>
+      </stack-file-editor>
       <stack-profiles-editor
         :compose-content="config.content.value"
         v-model:env-content="config.envContent.value"
         :disabled="config.saving.value"
       />
-      <stack-env-editor v-model="config.envContent.value" :disabled="config.saving.value" />
       <div class="config-panel__actions">
         <!--
           没有改动时也要能点开看已有任务（成功/失败/状态未知都可能）。
@@ -162,14 +162,13 @@ function openDeployModal(): void {
         -->
         <n-button
           type="primary"
-          size="small"
           :loading="config.saving.value"
           :disabled="(!config.dirty.value && !config.deployAttempted.value) || config.saving.value"
           @click="openDeployModal"
         >
           {{ config.dirty.value ? '保存并部署' : '查看部署日志' }}
         </n-button>
-        <n-button size="small" :disabled="!config.dirty.value || config.saving.value" @click="config.reset">放弃修改</n-button>
+        <n-button :disabled="!config.dirty.value || config.saving.value" @click="config.reset">放弃修改</n-button>
       </div>
     </template>
 

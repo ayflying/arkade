@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { formatHostSubtitle, getAgentHealth, sampleExpiresAt, usageBarTone } from '../src/utils/dashboardHealth.ts'
+import { fleetMetrics } from '../src/components/overview/fleetMetrics.ts'
 
 const now = 1_800_000_000_000
 const current = {
@@ -15,6 +16,19 @@ const current = {
   }
 }
 const row = (agent = current, time = now) => getAgentHealth(agent, time, now)
+
+test('概览按服务器平均 CPU、按实际容量汇总，缺测和过期不作零值', () => {
+  const other = row({ ...current, id: 'two', host_metrics: { cpu_percent: 80, memory: { used_bytes: 0, total_bytes: 3072 } } })
+  const data = fleetMetrics([row(), other, row(current, now + 60_000), row({ ...current, status: 'offline' })])
+  assert.equal(data.average, 40)
+  assert.equal(data.online, 3)
+  assert.equal(data.total, 4)
+  assert.equal(data.memory.percent, 12.5)
+  assert.equal(data.disk.count, 1)
+  assert.deepEqual(data.ranking.map(item => item.agent.id), ['two', 'one'])
+  assert.equal(fleetMetrics([]).memory.percent, null)
+  assert.equal(fleetMetrics([]).average, null)
+})
 
 test('connection states override health samples; incidents sort ahead of healthy servers', () => {
   for (const status of ['offline', 'pending', 'upgrading']) {
