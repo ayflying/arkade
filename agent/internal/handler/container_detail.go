@@ -46,6 +46,7 @@ func toInspectResult(d runtime.InspectDetail) envelope.ContainerInspectResult {
 		Image:          d.Image,
 		State:          d.State,
 		Status:         d.Status,
+		StackID:        d.StackID,
 		Created:        d.Created,
 		StartedAt:      d.StartedAt,
 		FinishedAt:     d.FinishedAt,

@@ -36,6 +36,8 @@ type InspectDetail struct {
 	Image        string
 	State        string
 	Status       string
+	// StackID 是容器所属 compose 编排项目名（来自 com.docker.compose.project 标签）。
+	StackID      string
 	Created      string
 	StartedAt    string
 	FinishedAt   string
@@ -99,6 +101,11 @@ type inspectResp struct {
 		Cmd        []string            `json:"Cmd"`
 		Entrypoint []string            `json:"Entrypoint"`
 		Exposed    map[string]struct{} `json:"ExposedPorts"`
+		// 仅提取 compose 官方项目名标签，使用定型结构体丢弃其他所有标签，
+		// 确保用户自定义敏感标签永远不会进入内存或被传播出去。
+		Labels struct {
+			ComposeProject string `json:"com.docker.compose.project"`
+		} `json:"Labels"`
 	} `json:"Config"`
 	HostConfig struct {
 		NetworkMode string `json:"NetworkMode"`
@@ -151,6 +158,7 @@ func toInspectDetail(r inspectResp) InspectDetail {
 		Image:        r.Config.Image,
 		State:        r.State.Status,
 		Status:       r.State.Status,
+		StackID:      strings.TrimSpace(r.Config.Labels.ComposeProject),
 		Created:      r.Created,
 		StartedAt:    r.State.StartedAt,
 		FinishedAt:   r.State.FinishedAt,

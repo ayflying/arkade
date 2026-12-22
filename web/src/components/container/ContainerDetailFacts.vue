@@ -10,6 +10,7 @@
  * 把 null 显示成 0 会误导用户以为「限制为 0」或「退出码 0」。
  */
 import { computed } from 'vue'
+import { RouterLink } from 'vue-router'
 import { NTag } from 'naive-ui'
 import ContainerStateTag from '@/components/container/ContainerStateTag.vue'
 import type { ContainerDetail } from '@/types/container'
@@ -170,6 +171,16 @@ const portHostNote = computed(() => {
       <dl class="facts__grid">
         <dt>状态</dt>
         <dd><container-state-tag :state="detail.state" /><span v-if="detail.status !== ''" class="facts__muted"> {{ detail.status }}</span></dd>
+
+        <template v-if="detail.stack_id !== ''">
+          <dt>所属编排</dt>
+          <dd>
+            <router-link
+              class="facts__link facts__mono"
+              :to="{ name: 'agent-stack-detail', params: { id: agentId, name: detail.stack_id } }"
+            >{{ detail.stack_id }}</router-link>
+          </dd>
+        </template>
 
         <dt>退出码</dt>
         <dd>
@@ -347,5 +358,9 @@ const portHostNote = computed(() => {
 
 .facts__link:hover {
   text-decoration: underline;
+}
+
+.facts__mono {
+  font-family: var(--arkade-mono-font);
 }
 </style>

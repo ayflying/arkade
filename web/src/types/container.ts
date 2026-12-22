@@ -154,6 +154,8 @@ export interface ContainerDetail {
   image: string
   state: string
   status: string
+  /** 所属编排项目名（com.docker.compose.project）；空字符串表示独立容器或旧版 Agent 未上报 */
+  stack_id: string
   /** RFC3339 字符串；注意**不是** Unix 秒 */
   created: string
   /** RFC3339 字符串；未启动时为零值字符串 `""` 或 `0001-01-01T00:00:00Z` */

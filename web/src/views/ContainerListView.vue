@@ -14,7 +14,7 @@
  * - 容器列表来自页面局部的 useContainers（页面卸载即释放）。
  */
 import { computed, defineAsyncComponent, h, onMounted, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { NAlert, NButton, NCheckbox, NDataTable, NDrawer, NDrawerContent, NEllipsis, NIcon, NInput, NPopover, NSpace, NTab, NTabs, NTag } from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
 import AgentStatusTag from '@/components/agent/AgentStatusTag.vue'
@@ -80,6 +80,7 @@ const online = computed(() => isAgentOnline(agent.value))
 const hasContainers = computed(() => containers.value.length > 0)
 const metrics = useContainerMetrics(agentId, hasContainers)
 
+const showStack = ref(true)
 const showNetwork = ref(true)
 const showPorts = ref(true)
 const panel = ref<{ id: string; mode: 'logs' | 'terminal' } | null>(null)
@@ -118,7 +119,8 @@ const matches = computed<Container[]>(() => {
     return (
       c.name.toLowerCase().includes(q) ||
       c.image.toLowerCase().includes(q) ||
-      c.id.toLowerCase().includes(q)
+      c.id.toLowerCase().includes(q) ||
+      (c.stack_id ?? '').toLowerCase().includes(q)
     )
   })
 })
@@ -375,6 +377,28 @@ const columns = useResponsiveColumns(computed<DataTableColumns<Container>>(() =>
         row.name !== '' ? row.name : row.id
       )
   },
+  ...(showStack.value ? [{
+    title: '所属编排',
+    key: 'stack_id',
+    minWidth: 130,
+    ellipsis: { tooltip: true },
+    /*
+     * 由容器编排（Compose）启动的容器带有 com.docker.compose.project 标签（stack_id），
+     * 点击可直接跳转对应编排详情；手工 docker run 启动的独立容器无此标签，显示「—」。
+     */
+    render: (row: Container) => {
+      const stackName = (row.stack_id ?? '').trim()
+      if (stackName === '') return h('span', { class: 'arkade-cell-muted' }, '—')
+      return h(
+        RouterLink,
+        {
+          class: 'arkade-link arkade-cell-mono container-stack-link',
+          to: { name: 'agent-stack-detail', params: { id: agentId.value, name: stackName } }
+        },
+        { default: () => stackName }
+      )
+    }
+  }] : []),
   {
     title: '镜像',
     key: 'image',
@@ -577,7 +601,7 @@ watch(agentId, () => {
         </n-space>
       </n-popover>
       <div class="list-toolbar__filters">
-        <n-input v-model:value="keyword" :disabled="batchBusy" clearable placeholder="搜索名称 / 镜像 / ID">
+        <n-input v-model:value="keyword" :disabled="batchBusy" clearable placeholder="搜索名称 / 镜像 / ID / 编排">
           <template #prefix>
             <svg width="17" height="17" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7" fill="none" aria-hidden="true">
               <circle cx="10" cy="10" r="7" /><path d="M15 15L21 21" />
@@ -587,6 +611,7 @@ watch(agentId, () => {
         <n-popover trigger="click" placement="bottom-end">
           <template #trigger><n-button>显示列</n-button></template>
           <n-space vertical>
+            <n-checkbox v-model:checked="showStack">所属编排</n-checkbox>
             <n-checkbox v-model:checked="showNetwork">网络速率</n-checkbox>
             <n-checkbox v-model:checked="showPorts">端口</n-checkbox>
           </n-space>
@@ -670,7 +695,7 @@ watch(agentId, () => {
         :bordered="false"
         single-line
         size="medium"
-        :scroll-x="874 + (showNetwork ? 144 : 0) + (showPorts ? 146 : 0)"
+        :scroll-x="874 + (showStack ? 130 : 0) + (showNetwork ? 144 : 0) + (showPorts ? 146 : 0)"
         @update:checked-row-keys="handleCheckedChange"
       />
       <!--
@@ -793,6 +818,8 @@ watch(agentId, () => {
 }
 .table-card :deep(.arkade-cell-name:hover) { color: var(--arkade-primary); }
 .table-card :deep(.arkade-cell-mono) { color: var(--arkade-text-secondary); }
+.table-card :deep(.container-stack-link) { color: var(--arkade-primary); }
+.table-card :deep(.container-stack-link:hover) { color: var(--arkade-primary-hover); }
 
 .table-skeleton {
   padding: 48px 0;

@@ -144,6 +144,7 @@ export async function getContainer(agentId: string, containerId: string): Promis
     image: typeof raw.image === 'string' ? raw.image : '',
     state: typeof raw.state === 'string' ? raw.state : 'unknown',
     status: typeof raw.status === 'string' ? raw.status : '',
+    stack_id: typeof raw.stack_id === 'string' ? raw.stack_id.trim() : '',
     // 保持字符串原样，不做任何数值转换
     created: normalizeRFC3339(raw.created),
     started_at: normalizeRFC3339(raw.started_at),

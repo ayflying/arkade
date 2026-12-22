@@ -51,6 +51,7 @@ func TestInspectHandlerMapsAllFields(t *testing.T) {
 		Image:        "nginx:alpine",
 		State:        "running",
 		Status:       "running",
+		StackID:      "demo",
 		Created:      "2026-11-10T02:03:04Z",
 		StartedAt:    "2026-11-10T02:03:05Z",
 		FinishedAt:   "0001-01-01T00:00:00Z",
@@ -87,7 +88,7 @@ func TestInspectHandlerMapsAllFields(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if out.ID != "abc" || out.Name != "demo-web-1" || out.Image != "nginx:alpine" {
+	if out.ID != "abc" || out.Name != "demo-web-1" || out.Image != "nginx:alpine" || out.StackID != "demo" {
 		t.Fatalf("基本字段不符: %+v", out)
 	}
 	if out.RestartCount != 2 || out.NetworkMode != "bridge" {

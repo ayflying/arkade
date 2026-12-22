@@ -92,13 +92,16 @@ type ContainerInspectPayload struct {
 	ContainerID string `json:"container_id"`
 }
 
-// ContainerInspectResult 是容器详情应答（**白名单字段**，不含 Env 与 Labels）。
+// ContainerInspectResult 是容器详情应答（**白名单字段**，不含 Env 与完整 Labels）。
 type ContainerInspectResult struct {
 	ID      string `json:"id"`
 	Name    string `json:"name"`
 	Image   string `json:"image"`
 	State   string `json:"state"`
 	Status  string `json:"status"`
+	// StackID 是容器所属 compose 编排项目名（仅提取官方标签 com.docker.compose.project）；
+	// 手工 docker run 启动的容器为空字符串，不暴露其他自定义标签。
+	StackID string `json:"stack_id,omitempty"`
 	Created string `json:"created"`
 
 	// StartedAt / FinishedAt 是 RFC3339 字符串；未启动/未结束时为零值字符串。

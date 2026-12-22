@@ -37,6 +37,10 @@ const realInspectJSON = `{
     "Entrypoint": ["/entry.sh"],
     "Cmd": ["-g", "daemon off;"],
     "Env": ["SECRET_TOKEN=SHOULD-NOT-LEAK", "DB_PASS=also-secret"],
+    "Labels": {
+      "com.docker.compose.project": "demo",
+      "custom.secret": "DO-NOT-LEAK-LABEL"
+    },
     "ExposedPorts": {"80/tcp": {}, "443/tcp": {}, "9000/tcp": {}}
   },
   "HostConfig": {
@@ -304,6 +308,9 @@ func TestInspectParsesRealDaemonShape(t *testing.T) {
 	if d.State != "running" || d.RestartCount != 3 {
 		t.Fatalf("状态/重启次数不符: %q %d", d.State, d.RestartCount)
 	}
+	if d.StackID != "demo" {
+		t.Fatalf("所属编排应为 com.docker.compose.project 值 demo，实际 %q", d.StackID)
+	}
 	if d.NetworkMode != "bridge" {
 		t.Fatalf("网络模式不符: %q", d.NetworkMode)
 	}
@@ -400,7 +407,7 @@ func TestInspectDoesNotLeakEnv(t *testing.T) {
 		t.Fatal(err)
 	}
 	raw := mustJSON(t, d)
-	for _, secret := range []string{"SHOULD-NOT-LEAK", "DB_PASS", "SECRET_TOKEN", "run/secrets"} {
+	for _, secret := range []string{"SHOULD-NOT-LEAK", "DB_PASS", "SECRET_TOKEN", "run/secrets", "DO-NOT-LEAK-LABEL", "custom.secret"} {
 		if strings.Contains(raw, secret) {
 			t.Fatalf("详情不应包含环境变量/密钥 %q: %s", secret, raw)
 		}
