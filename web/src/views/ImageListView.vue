@@ -31,7 +31,7 @@
  * 真正拦截在后端，403 由统一错误提示兜底。
  */
 import { computed, h, onMounted, ref, watch } from 'vue'
-import { NButton, NCheckbox, NTag, NTooltip } from 'naive-ui'
+import { NButton, NCheckbox, NInput, NTag, NTooltip } from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
 import ResourcePage from '@/components/resource/ResourcePage.vue'
 import ImageTaskList from '@/components/image/ImageTaskList.vue'
@@ -54,6 +54,7 @@ import { agentDisplayName } from '@/utils/agentDisplay'
 import { confirmAction } from '@/utils/confirm'
 import { formatAbsoluteTime, formatRelativeTime } from '@/utils/formatTime'
 import { formatBytes, shortImageId } from '@/utils/formatSize'
+import { filterImages } from '@/utils/imageFilter'
 import { toastError, toastSuccess } from '@/utils/feedback'
 
 const { agentId, agent, isOnline } = useCurrentAgent()
@@ -107,24 +108,32 @@ const bulk = useBulkActions<ImageInfo>({
 })
 
 /**
- * 分页：每页 20 个（TABLE_PAGE_SIZE）。
+ * 搜索与分页：每页 20 个（TABLE_PAGE_SIZE）。
  *
- * 镜像页还有「镜像任务」列表（不分页，属于进度信息），
- * 这里的分页只作用于镜像表格本身。
- * 悬空镜像统计用全量 items，不受当前页影响。
+ * 搜索作用在分页之前，只影响表格展示与当前页全选范围；
+ * 悬空镜像统计与「清理悬空」仍基于全量 items，避免搜索时误以为镜像丢失。
  */
+const keyword = ref('')
+const searching = computed(() => keyword.value.trim() !== '')
+const filteredItems = computed(() => filterImages(items.value, keyword.value))
+
 const page = ref(1)
-const pagedItems = computed(() => slicePage(items.value, page.value))
+const pagedItems = computed(() => slicePage(filteredItems.value, page.value))
 
 watch(
-  () => items.value.length,
+  () => filteredItems.value.length,
   (count) => {
     page.value = clampPage(page.value, count)
   }
 )
 
+watch(keyword, () => {
+  page.value = 1
+})
+
 watch(agentId, () => {
   page.value = 1
+  keyword.value = ''
   bulk.clear()
   bulkForce.value = false
 })
@@ -346,14 +355,23 @@ function handleMigrate(row: ImageInfo): void {
   migrateShow.value = true
 }
 
-/** 汇总：总数 + 悬空镜像数，让用户一眼看出构建残留有多少 */
+/** 汇总：总数 + 悬空镜像数；搜索态补一句命中数，总数仍报全量 */
 const subtitle = computed(() => {
   if (!loaded.value) return '正在加载镜像…'
   const total = items.value.length
   const dangling = cleanableImages.value.length
   const danglingText = dangling > 0 ? `，其中悬空镜像 ${dangling} 个` : ''
-  return `共 ${total} 个镜像${danglingText}`
+  const query = keyword.value.trim()
+  const matchText = query !== '' ? `；匹配「${query}」的 ${filteredItems.value.length} 个` : ''
+  return `共 ${total} 个镜像${danglingText}${matchText}`
 })
+
+/** 两种空态分开说：没搜到给清空搜索，本来没有给拉取/导入引导 */
+const emptyDescription = computed(() =>
+  searching.value
+    ? `没有匹配「${keyword.value.trim()}」的镜像`
+    : '这台服务器上还没有本地镜像。可以拉取镜像，或导入 docker save 导出的 tar 文件。'
+)
 
 const columns = computed<DataTableColumns<ImageInfo>>(() => [
   {
@@ -526,9 +544,9 @@ onMounted(() => {
     :error-text="errorText"
     :online="isOnline"
     :page="page"
-    :item-count="items.length"
+    :item-count="filteredItems.length"
     unit="个"
-    empty-description="这台服务器上还没有本地镜像。可以拉取镜像，或导入 docker save 导出的 tar 文件。"
+    :empty-description="emptyDescription"
     :scroll-x="1150"
     :row-key="(row: ImageInfo) => row.id"
     :checked-keys="bulk.checkedKeys.value"
@@ -585,6 +603,30 @@ onMounted(() => {
       </n-button>
     </template>
 
+    <!-- 搜索栏：按名称 / 标签 / ID / 引用容器即时过滤 -->
+    <template #toolbar>
+      <n-input
+        v-model:value="keyword"
+        class="image-page__search"
+        size="small"
+        clearable
+        aria-label="搜索本地镜像"
+        placeholder="搜索镜像名称 / 标签 / ID / 引用容器"
+      >
+        <template #prefix>
+          <svg width="15" height="15" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none" aria-hidden="true">
+            <circle cx="10" cy="10" r="7" />
+            <path d="M15 15L21 21" />
+          </svg>
+        </template>
+      </n-input>
+    </template>
+
+    <template #empty-extra>
+      <n-button v-if="searching" size="small" @click="keyword = ''">清空搜索</n-button>
+      <n-button v-else size="small" @click="refresh">刷新</n-button>
+    </template>
+
     <!-- 页内任务列表 -->
     <template #extra>
       <image-task-list
@@ -629,3 +671,10 @@ onMounted(() => {
     @tagged="refresh"
   />
 </template>
+
+<style scoped>
+.image-page__search {
+  width: min(320px, 100%);
+  flex: 0 1 320px;
+}
+</style>

@@ -121,6 +121,12 @@ function onCheckedRowKeys(keys: Array<string | number>): void {
           刷新
         </n-button>
       </template>
+      <template v-if="$slots.toolbar" #toolbar>
+        <slot name="toolbar" />
+      </template>
+      <template v-if="$slots.tools" #tools>
+        <slot name="tools" />
+      </template>
     </page-header>
 
     <!-- 服务器离线：这类资源都在实机上，离线必然拿不到 -->
@@ -156,7 +162,9 @@ function onCheckedRowKeys(keys: Array<string | number>): void {
       />
       <empty-state v-else-if="loaded" :description="emptyDescription">
         <template #extra>
-          <n-button size="small" @click="emit('refresh')">刷新</n-button>
+          <slot name="empty-extra">
+            <n-button size="small" @click="emit('refresh')">刷新</n-button>
+          </slot>
         </template>
       </empty-state>
       <div v-else class="table-skeleton">

@@ -12,9 +12,10 @@ const (
 
 	// 镜像 / 网络 / 存储卷端点（阶段三新增）。
 	// 路径与容器端点同属 Docker 兼容 API，Podman 也实现了它们。
-	pathImages   = "/images/json" // 镜像列表
-	pathNetworks = "/networks"    // 网络列表（注意：不是 /networks/json）
-	pathVolumes  = "/volumes"     // 存储卷列表
+	pathImages      = "/images/json" // 镜像列表
+	pathImagePrefix = "/images/"     // 镜像操作前缀，后接 {id}（删除、打标签等）
+	pathNetworks    = "/networks"    // 网络列表（注意：不是 /networks/json）
+	pathVolumes     = "/volumes"     // 存储卷列表
 
 	// 容器创建与归档（volume 文件读写用的 helper 容器）。
 	pathContainersCreate = "/containers/create" // POST 建容器

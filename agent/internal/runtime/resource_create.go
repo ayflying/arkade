@@ -195,7 +195,7 @@ func (e *engine) TagImage(ctx context.Context, imageID, repo, tag string) error 
 	q := url.Values{}
 	q.Set("repo", repo)
 	q.Set("tag", tag)
-	endpoint := "/images/" + url.PathEscape(ref) + "/tag?" + q.Encode()
+	endpoint := pathImagePrefix + url.PathEscape(ref) + "/tag?" + q.Encode()
 	if _, err := e.client.do(ctx, "POST", endpoint, nil); err != nil {
 		return translateCreateError(err, "镜像")
 	}

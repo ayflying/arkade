@@ -118,7 +118,9 @@ func (e *engine) RemoveImage(ctx context.Context, imageID string, force bool) er
 	if ref == "" {
 		return errors.New("镜像 ID 不能为空")
 	}
-	path := pathImages + "/" + url.PathEscape(ref)
+	// 注意：删除端点是 DELETE /images/{name}，不是列表端点 /images/json/{name}；
+	// 误拼 pathImages 会让 Docker 始终返回 404（表现为所有镜像删除均报「请求的资源不存在」）。
+	path := pathImagePrefix + url.PathEscape(ref)
 	if force {
 		path += "?force=1"
 	}
