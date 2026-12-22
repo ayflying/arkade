@@ -46,6 +46,7 @@ import { useContainerMetrics } from '@/composables/useContainerMetrics'
 import { useAgentsStore } from '@/stores/agents'
 import { ApiError } from '@/types/api'
 import type { ContainerDetail, ContainerMount } from '@/types/container'
+import { agentDisplayName } from '@/utils/agentDisplay'
 import {
   canRestartContainer,
   canStartContainer,
@@ -143,7 +144,7 @@ const pageTitle = computed(() => {
 const subtitle = computed(() => {
   const d = detail.value
   if (d !== null && d.image !== '') return d.image
-  return agent.value?.display_name ?? agentId.value
+  return agent.value ? agentDisplayName(agent.value) : agentId.value
 })
 
 /* ───────────────────────── 操作可用性 ───────────────────────── */

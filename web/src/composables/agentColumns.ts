@@ -56,14 +56,13 @@ export function createAgentColumns(handlers: AgentColumnHandlers): DataTableColu
       key: 'name',
       minWidth: 180,
       render: (row) => {
-        // 展示名优先：用户设置了 display_name 时显示它，原始名放进 tooltip
+        // 统一显示当前有效名称，悬停只提示稳定 ID，不再暴露已废弃的旧名称
         const label = agentDisplayName(row)
-        const showOriginal = (row.display_name ?? '').trim() !== '' && row.name !== ''
         return h(
           'a',
           {
             class: 'agent-name-link',
-            title: showOriginal ? `原始名称：${row.name}` : row.id,
+            title: row.id,
             onClick: (e: MouseEvent) => {
               // 阻止冒泡，避免触发行点击重复跳转
               e.stopPropagation()

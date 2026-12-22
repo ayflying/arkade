@@ -2,11 +2,13 @@ package agents
 
 import (
 	api "arkade/hub/api/agents/v1"
+	"arkade/hub/internal/controller"
 	service "arkade/hub/internal/service/agents"
 	"arkade/hub/internal/store"
 	"arkade/protocol/envelope"
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"time"
 )
@@ -30,6 +32,9 @@ func (c *Controller) Patch(ctx context.Context, req *api.PatchReq) (*api.PatchRe
 	}
 	if req.DisplayName != nil {
 		v := strings.TrimSpace(*req.DisplayName)
+		if v == "" {
+			return nil, badRequest("服务器名称不能为空")
+		}
 		if len([]rune(v)) > 64 {
 			return nil, badRequest("显示名不能超过 64 个字符")
 		}
@@ -50,6 +55,9 @@ func (c *Controller) Patch(ctx context.Context, req *api.PatchReq) (*api.PatchRe
 	}
 	rec, err := c.d.DB.UpdateAgentAdmin(ctx, req.AgentID, fields, time.Now().Unix())
 	if err != nil {
+		if errors.Is(err, store.ErrAgentNameTaken) {
+			return nil, &controller.Error{Status: 409, Code: "conflict", Message: "已存在同名的服务器，请换一个名称"}
+		}
 		return nil, c.storeError(err, "服务器不存在")
 	}
 	return &api.PatchRes{Agent: c.mutationView(rec)}, nil

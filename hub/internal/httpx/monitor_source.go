@@ -43,7 +43,7 @@ func (s *monitorSource) Agents(ctx context.Context) ([]monitor.Agent, error) {
 				hostMetrics = h.HostMetrics
 			}
 		}
-		out = append(out, monitor.Agent{ID: rec.ID, Name: rec.Name, Online: online, LastSeen: rec.LastSeen, Projects: projects, HostMetrics: hostMetrics})
+		out = append(out, monitor.Agent{ID: rec.ID, Name: rec.EffectiveName(), Online: online, LastSeen: rec.LastSeen, Projects: projects, HostMetrics: hostMetrics})
 	}
 	return out, nil
 }

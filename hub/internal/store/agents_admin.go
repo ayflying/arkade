@@ -11,6 +11,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"strings"
 
 	"github.com/gogf/gf/v2/database/gdb"
 	"github.com/gogf/gf/v2/errors/gerror"
@@ -33,56 +34,89 @@ type AgentAdminFields struct {
 
 // UpdateAgentAdmin 更新管理员可编辑字段，返回更新后的记录。
 //
-// 只更新传入的字段，不动 Agent 自己上报的那些列（name/status/version/...）。
-// 这条边界很重要：管理员改备注的同时如果 Agent 正好心跳，两个写入
-// 不应互相覆盖——各写各的列，就不会丢数据。
+// 改名时会同步更新 agents.name 与 agents.display_name，并刷新 audit_logs.agent_name，
+// 避免改名后旧名称仍残留在数据库、下拉列表、监控指标或审计记录中。
+// 其余运行时字段（status/version/runtime/...）仍由 Agent 握手与心跳维护，不互相覆盖。
 func (d *DB) UpdateAgentAdmin(ctx context.Context, id string, fields AgentAdminFields, now int64) (AgentRecord, error) {
-	exists, err := d.agentExists(ctx, id)
-	if err != nil {
-		return AgentRecord{}, err
-	}
-	if !exists {
-		return AgentRecord{}, ErrNotFound
-	}
-
-	// DO 的字段是 any，未赋值的保持 nil、被 ORM 忽略，
-	// 所以"本次改哪些字段"直接由赋值与否表达。
-	data := do.Agents{}
-	changed := false
-
-	if fields.DirectAddress != nil {
-		data.DirectAddress = *fields.DirectAddress
-		changed = true
-	}
-	if fields.DisplayName != nil {
-		data.DisplayName = *fields.DisplayName
-		changed = true
-	}
-	if fields.Note != nil {
-		data.Note = *fields.Note
-		changed = true
-	}
-	if fields.Labels != nil {
-		raw, mErr := json.Marshal(*fields.Labels)
-		if mErr != nil {
-			return AgentRecord{}, gerror.Wrap(mErr, "序列化 Agent 标签失败")
+	if err := d.TxModel(ctx, func(ctx context.Context, tx gdb.TX) error {
+		c := dao.Agents.Columns()
+		n, err := tx.Model(dao.Agents.Table()).Ctx(ctx).
+			Where(c.Id, id).
+			Count()
+		if err != nil {
+			return gerror.Wrap(err, "查询 Agent 是否存在失败")
 		}
-		data.Labels = string(raw)
-		changed = true
-	}
+		if n == 0 {
+			return ErrNotFound
+		}
 
-	// 没有任何字段要改时直接返回当前记录，不发 UPDATE。
-	// 避免产生一条"什么都没变"的写操作去推动 updated_at。
-	if !changed {
-		return d.GetAgent(ctx, id)
-	}
-	data.UpdatedAt = now
+		// DO 的字段是 any，未赋值的保持 nil、被 ORM 忽略，
+		// 所以"本次改哪些字段"直接由赋值与否表达。
+		data := do.Agents{}
+		changed := false
+		renamedTo := ""
 
-	if _, err := d.gdb.Model(dao.Agents.Table()).Ctx(ctx).
-		Where(dao.Agents.Columns().Id, id).
-		Data(data).
-		Update(); err != nil {
-		return AgentRecord{}, gerror.Wrap(err, "更新 Agent 信息失败")
+		if fields.DirectAddress != nil {
+			data.DirectAddress = *fields.DirectAddress
+			changed = true
+		}
+		if fields.DisplayName != nil {
+			name := strings.TrimSpace(*fields.DisplayName)
+			if name != "" {
+				dup, err := agentNameExistsTx(ctx, tx, name, id)
+				if err != nil {
+					return err
+				}
+				if dup {
+					return ErrAgentNameTaken
+				}
+				data.Name = name
+				data.DisplayName = name
+				renamedTo = name
+				changed = true
+			}
+		}
+		if fields.Note != nil {
+			data.Note = *fields.Note
+			changed = true
+		}
+		if fields.Labels != nil {
+			raw, mErr := json.Marshal(*fields.Labels)
+			if mErr != nil {
+				return gerror.Wrap(mErr, "序列化 Agent 标签失败")
+			}
+			data.Labels = string(raw)
+			changed = true
+		}
+
+		// 没有任何字段要改时直接返回，不发 UPDATE，避免推动 updated_at。
+		if !changed {
+			return nil
+		}
+		data.UpdatedAt = now
+
+		if _, err := tx.Model(dao.Agents.Table()).Ctx(ctx).
+			Where(c.Id, id).
+			Data(data).
+			Update(); err != nil {
+			return gerror.Wrap(err, "更新 Agent 信息失败")
+		}
+
+		// 改名后同步更新审计表中该服务器记录的名称快照，防止旧名称继续残留展示。
+		if renamedTo != "" {
+			ac := dao.AuditLogs.Columns()
+			if _, err := tx.Model(dao.AuditLogs.Table()).Ctx(ctx).
+				Where(ac.AgentId, id).
+				WhereNot(ac.AgentName, "").
+				WhereNot(ac.AgentName, renamedTo).
+				Data(do.AuditLogs{AgentName: renamedTo}).
+				Update(); err != nil {
+				return gerror.Wrap(err, "同步审计日志中的服务器名称失败")
+			}
+		}
+		return nil
+	}); err != nil {
+		return AgentRecord{}, err
 	}
 	return d.GetAgent(ctx, id)
 }

@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 
 	"github.com/gogf/gf/v2/database/gdb"
 	"github.com/gogf/gf/v2/errors/gerror"
@@ -31,10 +32,10 @@ type AgentRecord struct {
 	CreatedAt      int64
 	UpdatedAt      int64
 
-	// DisplayName 是用户可编辑的显示名，空串表示"未设置"。
+	// DisplayName 是用户可编辑的服务器名称，与 Name 保持同步。
 	//
-	// 与 Name 分开的原因见迁移版本 4 的注释：Name 是 Agent 自报的主机名，
-	// 每次重连都会被覆盖；DisplayName 是人起的名字，必须由用户独占修改权。
+	// 改名时 Name 与 DisplayName 会一并更新，重连握手不会再回写为主机名，
+	// 避免旧名称继续残留在存储、列表、监控指标或审计日志里。
 	DisplayName string
 	// Note 是自由备注，给人读，不参与任何筛选或权限判断。
 	Note string
@@ -51,6 +52,21 @@ type AgentRecord struct {
 	// 这条记录会在那个窗口里暂时变成可被**共享 token 认领**的状态——
 	// 那是提权。标记必须独立持久化。
 	Preprovisioned bool
+}
+
+// EffectiveName 返回服务器当前的有效展示名称。
+//
+// 统一读取口径：优先 DisplayName，其次 Name，最后兜底 ID。
+// 改名时 Name 与 DisplayName 会同步更新，此方法保证任何残留的历史数据
+// 都不会把旧名称泄漏到接口、监控指标或审计日志中。
+func (r AgentRecord) EffectiveName() string {
+	if v := strings.TrimSpace(r.DisplayName); v != "" {
+		return v
+	}
+	if v := strings.TrimSpace(r.Name); v != "" {
+		return v
+	}
+	return r.ID
 }
 
 // agentFields 返回 agents 表要查询的列名，顺序与 agentFromRecord 的读取顺序一致。
@@ -110,9 +126,17 @@ func (d *DB) UpsertAgent(ctx context.Context, rec AgentRecord) error {
 		}
 
 		if exist == 0 {
+			effectiveName := strings.TrimSpace(rec.DisplayName)
+			if effectiveName == "" {
+				effectiveName = strings.TrimSpace(rec.Name)
+			}
+			if effectiveName == "" {
+				effectiveName = rec.ID
+			}
 			_, err := tx.Model(dao.Agents.Table()).Ctx(ctx).Data(do.Agents{
 				Id:             rec.ID,
-				Name:           rec.Name,
+				Name:           effectiveName,
+				DisplayName:    effectiveName,
 				Status:         rec.Status,
 				Version:        rec.Version,
 				Runtime:        rec.Runtime,
@@ -128,18 +152,43 @@ func (d *DB) UpsertAgent(ctx context.Context, rec AgentRecord) error {
 			return nil
 		}
 
-		// 握手仅刷新运行状态；标签与显示名/备注由管理员维护，重连不得清空。
+		// 握手仅刷新运行状态；标签、名称与备注由管理员维护，重连不得把已改过的名字覆盖回主机名。
+		var existing entity.Agents
+		if err := tx.Model(dao.Agents.Table()).Ctx(ctx).
+			Fields(c.Name, c.DisplayName).
+			Where(c.Id, rec.ID).
+			Scan(&existing); err != nil {
+			return gerror.Wrap(err, "读取已有 Agent 名称失败")
+		}
+		data := do.Agents{
+			Status:         rec.Status,
+			Version:        rec.Version,
+			Runtime:        rec.Runtime,
+			RuntimeVersion: rec.RuntimeVersion,
+			LastSeen:       rec.LastSeen,
+			UpdatedAt:      rec.UpdatedAt,
+		}
+		existingEffective := strings.TrimSpace(existing.DisplayName)
+		if existingEffective == "" {
+			existingEffective = strings.TrimSpace(existing.Name)
+		}
+		if existingEffective == "" {
+			fallback := strings.TrimSpace(rec.DisplayName)
+			if fallback == "" {
+				fallback = strings.TrimSpace(rec.Name)
+			}
+			if fallback != "" {
+				data.Name = fallback
+				data.DisplayName = fallback
+			}
+		} else if strings.TrimSpace(existing.Name) != existingEffective || strings.TrimSpace(existing.DisplayName) != existingEffective {
+			// 若历史行存在 name 与 display_name 不一致，借重连顺带收敛为当前有效名称。
+			data.Name = existingEffective
+			data.DisplayName = existingEffective
+		}
 		_, err = tx.Model(dao.Agents.Table()).Ctx(ctx).
 			Where(c.Id, rec.ID).
-			Data(do.Agents{
-				Name:           rec.Name,
-				Status:         rec.Status,
-				Version:        rec.Version,
-				Runtime:        rec.Runtime,
-				RuntimeVersion: rec.RuntimeVersion,
-				LastSeen:       rec.LastSeen,
-				UpdatedAt:      rec.UpdatedAt,
-			}).
+			Data(data).
 			Update()
 		if err != nil {
 			return gerror.Wrap(err, "更新 Agent 失败")

@@ -1,10 +1,10 @@
 <script setup lang="ts">
 /**
- * 编辑服务器弹窗（显示名 / 访问地址 / 备注 / 标签）
+ * 编辑服务器弹窗（名称 / 访问地址 / 备注 / 标签）
  *
  * ## 为什么只让改这几个字段
- * - `id`、`status`、`last_seen` 等是 Agent 自报的运行时数据，改了没意义也会被下次心跳覆盖；
- * - `name` 是 Agent 自报的原始名，同样会被覆盖，所以「改名字」走 display_name。
+ * - `id`、`status`、`last_seen` 等是运行时标识与状态，不可人工篡改；
+ * - 改名通过 `display_name` 提交，后端会同步更新服务器名称，不再保留旧名称。
  *
  * ## 访问地址（原「直连地址」）
  * 2026-11 起改成**带协议前缀的完整地址**，例如 `https://example.com`：
@@ -21,11 +21,12 @@
  * 格式错误不会静默丢弃——用户敲错一个字符却看到「保存成功」，
  * 标签就悄悄少了一个，这种失败最难排查。
  */
-import { computed, ref, watch } from 'vue'
+import { ref, watch } from 'vue'
 import { NAlert, NButton, NForm, NFormItem, NInput, NModal } from 'naive-ui'
 import { updateAgent } from '@/api/agents'
 import type { Agent, UpdateAgentRequest } from '@/types/agent'
 import { ApiError } from '@/types/api'
+import { agentDisplayName } from '@/utils/agentDisplay'
 import { toastSuccess } from '@/utils/feedback'
 
 interface Props {
@@ -111,16 +112,13 @@ watch(
     if (!show) return
     errorText.value = ''
     saving.value = false
-    displayName.value = agent?.display_name ?? ''
+    displayName.value = agent ? agentDisplayName(agent) : ''
     note.value = agent?.note ?? ''
     labelsText.value = labelsToText(agent?.labels ?? {})
     directAddress.value = agent?.direct_address ?? ''
   },
   { immediate: true }
 )
-
-/** 显示名留空时后端会自动回落成 Agent 原名，因此占位符只是给个提示 */
-const displayNamePlaceholder = computed(() => props.agent?.name ?? '')
 
 function close(): void {
   emit('update:show', false)
@@ -145,9 +143,11 @@ async function handleSave(): Promise<void> {
   const payload: UpdateAgentRequest = {}
 
   const nextDisplay = displayName.value.trim()
-  const prevDisplay = (props.agent.display_name ?? '').trim()
-  // display_name 的清空回落到 name 由后端负责，前端只需如实提交空串。
-  // 这里仍然按「内容是否变化」判断，避免没改也提交一次空值覆盖。
+  if (nextDisplay === '') {
+    errorText.value = '服务器名称不能为空'
+    return
+  }
+  const prevDisplay = agentDisplayName(props.agent).trim()
   if (nextDisplay !== prevDisplay) payload.display_name = nextDisplay
 
   const nextNote = note.value.trim()
@@ -207,17 +207,14 @@ async function handleSave(): Promise<void> {
         <n-input :value="agent?.id ?? ''" disabled />
       </n-form-item>
 
-      <n-form-item label="显示名">
+      <n-form-item label="名称">
         <n-input
           v-model:value="displayName"
-          :placeholder="displayNamePlaceholder"
+          placeholder="请输入服务器名称"
           :disabled="saving"
           clearable
         />
       </n-form-item>
-      <div class="agent-edit-modal__hint">
-        留空则显示 Agent 上报的原始名称。
-      </div>
 
       <n-form-item label="访问地址">
         <n-input

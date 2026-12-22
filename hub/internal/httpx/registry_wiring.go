@@ -69,7 +69,7 @@ func recordRegistryUseAudit(ctx context.Context, db *store.DB, log *slog.Logger,
 	agentName := ""
 	if agentID != "" {
 		if a, err := db.GetAgent(ctx, agentID); err == nil {
-			agentName = a.Name
+			agentName = a.EffectiveName()
 		}
 	}
 	rec := audit.Record{

@@ -99,9 +99,9 @@ func TestPatchAgent(t *testing.T) {
 	if resp.Agent.Note != "负责商品服务" {
 		t.Errorf("备注不符，实际 %q", resp.Agent.Note)
 	}
-	// 主机名不应被改名操作带跑。
-	if resp.Agent.Name != "host-1" {
-		t.Errorf("主机名不应改变，实际 %q", resp.Agent.Name)
+	// 改名后 name 与 display_name 保持同步，不再返回旧主机名。
+	if resp.Agent.Name != "生产-东京" {
+		t.Errorf("改名后 name 应同步更新为「生产-东京」，实际 %q", resp.Agent.Name)
 	}
 	// 前端靠这个 id 做 store.replace(updated)，缺了会静默不更新。
 	if resp.Agent.ID != "a1" {
@@ -161,6 +161,7 @@ func TestPatchAgentValidation(t *testing.T) {
 	e.seedAgentRecord(t, "a1", "host-1")
 
 	cases := []struct{ name, body string }{
+		{"显示名为空", `{"display_name":"   "}`},
 		{"显示名过长", `{"display_name":"` + repeatRune('长', 65) + `"}`},
 		{"备注过长", `{"note":"` + repeatRune('x', 501) + `"}`},
 		{"空标签名", `{"labels":{"":"v"}}`},

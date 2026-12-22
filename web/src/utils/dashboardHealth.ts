@@ -68,21 +68,17 @@ export function usageBarTone(percent: number): 'success' | 'warning' | 'danger' 
 
 /**
  * 服务器卡片副标题：优先展示精简后的直连地址（去掉协议与末尾斜杠，形如 `192.168.50.140`），
- * 未配置时回退到原始节点名或运行时版本，避免留空。
+ * 未配置时回退到运行时版本或节点 ID，避免展示已废弃的旧名称。
  */
 export function formatHostSubtitle(agent: Pick<Agent, 'id' | 'name' | 'display_name' | 'direct_address' | 'runtime' | 'runtime_version'>): string {
   const rawAddr = agent.direct_address?.trim()
   if (rawAddr) {
     return rawAddr.replace(/^https?:\/\//i, '').replace(/\/+$/, '')
   }
-  const display = agent.display_name?.trim()
-  if (display && agent.name && display !== agent.name) {
-    return agent.name
-  }
   if (agent.runtime && agent.runtime !== 'none') {
     return agent.runtime_version ? `${agent.runtime} ${agent.runtime_version}` : agent.runtime
   }
-  return agent.name || agent.id
+  return agent.id
 }
 
 export function sampleExpiresAt(sampledAt: number | undefined, receivedAt: number): number {

@@ -5,6 +5,7 @@ import { listUsers, groupMembers, setGroupMembers, groupGrants, setGroupGrants }
 import { listAgents } from '@/api/agents';
 import { PERMISSION_OPTIONS, type ManagedUser, type Permission, type GroupGrant } from '@/types/management';
 import type { Agent } from '@/types/agent';
+import { agentDisplayName } from '@/utils/agentDisplay';
 const props = defineProps<{
     groupId: string | null;
     name: string;
@@ -110,7 +111,7 @@ watch(() => props.groupId, load, { immediate: true });
       </thead>
       <tbody>
         <tr v-for="agent in agents" :key="agent.id">
-          <td>{{ agent.display_name || agent.name }}</td>
+          <td>{{ agentDisplayName(agent) }}</td>
           <td>
             <n-select :value="grants[agent.id] || 'none'" :options="PERMISSION_OPTIONS" :disabled="busy" @update:value="value => grants[agent.id] = value" />
           </td>

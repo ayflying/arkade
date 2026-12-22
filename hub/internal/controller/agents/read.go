@@ -7,7 +7,6 @@ import (
 	"arkade/hub/internal/user"
 	"context"
 	"sort"
-	"strings"
 )
 
 func (c *Controller) List(ctx context.Context, _ *api.ListReq) (*api.ListRes, error) {
@@ -34,7 +33,7 @@ func (c *Controller) List(ctx context.Context, _ *api.ListReq) (*api.ListRes, er
 			views = append(views, view)
 		}
 	}
-	sort.SliceStable(views, func(i, j int) bool { return views[i].Name < views[j].Name })
+	sort.SliceStable(views, func(i, j int) bool { return views[i].DisplayName < views[j].DisplayName })
 	return &api.ListRes{Agents: views}, nil
 }
 
@@ -50,11 +49,8 @@ func ToAgentView(rec store.AgentRecord, online map[string]struct{}) api.AgentVie
 	if labels == nil {
 		labels = map[string]string{}
 	}
-	name := strings.TrimSpace(rec.DisplayName)
-	if name == "" {
-		name = rec.Name
-	}
-	return api.AgentView{ID: rec.ID, Name: rec.Name, DisplayName: name, Note: rec.Note, DirectAddress: rec.DirectAddress,
+	effective := rec.EffectiveName()
+	return api.AgentView{ID: rec.ID, Name: effective, DisplayName: effective, Note: rec.Note, DirectAddress: rec.DirectAddress,
 		Disabled: rec.Disabled, Status: status, Version: rec.Version, Runtime: rec.Runtime, RuntimeVersion: rec.RuntimeVersion, LastSeen: rec.LastSeen, Labels: labels}
 }
 func (c *Controller) mutationView(rec store.AgentRecord) api.AgentView {

@@ -139,7 +139,7 @@ func (d *DB) RenewPendingAgentToken(ctx context.Context, agentID, tokenHash stri
 		// LockUpdate 是 PostgreSQL 的 SELECT ... FOR UPDATE：在事务结束前
 		// 挡住任何想改这行状态的并发写（包括握手侧的 Upsert）。
 		one, err := tx.Model(dao.Agents.Table()).Ctx(ctx).
-			Fields(c.Id, c.Name, c.Status).
+			Fields(c.Id, c.Name, c.DisplayName, c.Status).
 			Where(c.Id, agentID).
 			LockUpdate().
 			One()
@@ -157,6 +157,7 @@ func (d *DB) RenewPendingAgentToken(ctx context.Context, agentID, tokenHash stri
 		}
 		rec.ID = one[c.Id].String()
 		rec.Name = one[c.Name].String()
+		rec.DisplayName = one[c.DisplayName].String()
 		rec.Status = one[c.Status].String()
 		return nil
 	})
@@ -214,10 +215,11 @@ func agentNameExistsTx(ctx context.Context, tx gdb.TX, name, excludeID string) (
 		return false, nil
 	}
 
+	c := dao.Agents.Columns()
 	m := tx.Model(dao.Agents.Table()).Ctx(ctx).
-		Fields(dao.Agents.Columns().Id, dao.Agents.Columns().Name)
+		Fields(c.Id, c.Name, c.DisplayName)
 	if excludeID != "" {
-		m = m.WhereNot(dao.Agents.Columns().Id, excludeID)
+		m = m.WhereNot(c.Id, excludeID)
 	}
 	recs, err := m.All()
 	if err != nil {
@@ -225,7 +227,7 @@ func agentNameExistsTx(ctx context.Context, tx gdb.TX, name, excludeID string) (
 	}
 
 	for _, rec := range recs {
-		if normalizAgentName(rec[dao.Agents.Columns().Name].String()) == want {
+		if normalizAgentName(rec[c.Name].String()) == want || normalizAgentName(rec[c.DisplayName].String()) == want {
 			return true, nil
 		}
 	}

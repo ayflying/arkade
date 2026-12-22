@@ -101,7 +101,7 @@ func (c *Controller) recordPodTerminalAudit(ctx context.Context, agentID, target
 	uid, uname := c.currentUserID(ctx)
 	agentName := ""
 	if rec, err := c.deps.DB.GetAgent(ctx, agentID); err == nil {
-		agentName = rec.Name
+		agentName = rec.EffectiveName()
 	}
 	detail := "shell=" + shell
 	if container != "" {

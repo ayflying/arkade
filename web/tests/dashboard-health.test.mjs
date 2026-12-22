@@ -146,10 +146,14 @@ test('cpu_cores, load_avg, usageBarTone and host subtitle handle valid and legac
   )
   assert.equal(
     formatHostSubtitle({ id: 'a2', name: 'sonow-common', display_name: '公共服务器', runtime: 'docker', runtime_version: '29.0' }),
-    'sonow-common'
+    'docker 29.0'
   )
   assert.equal(
     formatHostSubtitle({ id: 'a3', name: 'local', display_name: 'local', runtime: 'docker', runtime_version: '28.5.2' }),
     'docker 28.5.2'
+  )
+  assert.equal(
+    formatHostSubtitle({ id: 'a4', name: 'old-host', display_name: '新名称', runtime: 'none' }),
+    'a4'
   )
 })

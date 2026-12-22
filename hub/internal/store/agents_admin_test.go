@@ -64,8 +64,8 @@ func TestAgentAdminFieldsDefault(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rec.DisplayName != "" {
-		t.Errorf("显示名默认应为空串，实际 %q", rec.DisplayName)
+	if rec.DisplayName != "host-1" {
+		t.Errorf("显示名默认应与初始名称一致为 host-1，实际 %q", rec.DisplayName)
 	}
 	if rec.Note != "" {
 		t.Errorf("备注默认应为空串，实际 %q", rec.Note)
@@ -89,9 +89,15 @@ func TestUpdateAgentAdminDisplayName(t *testing.T) {
 	if rec.DisplayName != name {
 		t.Errorf("显示名应为 %q，实际 %q", name, rec.DisplayName)
 	}
-	// 关键：Name（主机名）不能被改名操作带跑。
-	if rec.Name != "host-1" {
-		t.Errorf("主机名不应被改动，实际 %q", rec.Name)
+	// 关键：改名后 Name 与 DisplayName 同步更新，旧主机名不再保留。
+	if rec.Name != name {
+		t.Errorf("改名后 Name 应同步更新为 %q，实际 %q", name, rec.Name)
+	}
+	// 改名成与另一台服务器同名应返回 ErrAgentNameTaken。
+	seedAgent(t, db, "a2", "host-2")
+	dupName := "host-2"
+	if _, err := db.UpdateAgentAdmin(ctx, "a1", AgentAdminFields{DisplayName: &dupName}, timeNow()); !errors.Is(err, ErrAgentNameTaken) {
+		t.Errorf("改名为已有服务器名称应返回 ErrAgentNameTaken，实际 %v", err)
 	}
 }
 
@@ -391,7 +397,7 @@ func TestAgentListIncludesAdminFields(t *testing.T) {
 	if !got.Disabled {
 		t.Error("应标记为已禁用")
 	}
-	if got.Name != "host-1" {
-		t.Errorf("主机名应为 host-1，实际 %q", got.Name)
+	if got.Name != name {
+		t.Errorf("改名后 Name 应与显示名同步为 %q，实际 %q", name, got.Name)
 	}
 }

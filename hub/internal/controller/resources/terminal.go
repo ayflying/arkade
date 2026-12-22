@@ -213,7 +213,7 @@ func (c *Controller) recordTerminalAudit(ctx context.Context, agentID, container
 	}
 	agentName := ""
 	if rec, err := c.deps.DB.GetAgent(ctx, agentID); err == nil {
-		agentName = rec.Name
+		agentName = rec.EffectiveName()
 	}
 	_ = c.deps.DB.WriteAudit(audit.Record{
 		UserID:    uid,

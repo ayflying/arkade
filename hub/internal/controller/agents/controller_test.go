@@ -65,9 +65,12 @@ func TestAgentLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if patched.Agent.DisplayName != "renamed" || patched.Agent.Note != "" || patched.Agent.DirectAddress != "https://[2001:db8::1]" {
+	if patched.Agent.Name != "renamed" || patched.Agent.DisplayName != "renamed" || patched.Agent.Note != "" || patched.Agent.DirectAddress != "https://[2001:db8::1]" {
 		t.Fatalf("patch=%+v", patched)
 	}
+	emptyDisplay := "   "
+	_, err = c.Patch(ctx, &api.PatchReq{AgentID: id, DisplayName: &emptyDisplay})
+	requireError(t, err, 400, "服务器名称不能为空")
 	disabled, err := c.Disable(ctx, &api.DisableReq{AgentID: id})
 	if err != nil || !disabled.Agent.Disabled {
 		t.Fatalf("disable=%+v %v", disabled, err)
@@ -159,6 +162,17 @@ func TestAgentViewOnlineOverridesPending(t *testing.T) {
 	view := ToAgentView(store.AgentRecord{ID: "x", Status: store.StatusPending}, map[string]struct{}{"x": {}})
 	if view.Status != "online" || view.Labels == nil {
 		t.Fatalf("view=%+v", view)
+	}
+}
+
+func TestToAgentViewNeverExposesStaleName(t *testing.T) {
+	view := ToAgentView(store.AgentRecord{ID: "agent-local", Name: "本机", DisplayName: "飞牛"}, map[string]struct{}{"agent-local": {}})
+	if view.Name != "飞牛" || view.DisplayName != "飞牛" {
+		t.Fatalf("ToAgentView 仍暴露旧名称: %+v", view)
+	}
+	fallback := ToAgentView(store.AgentRecord{ID: "agent-2", Name: "  ", DisplayName: "  "}, map[string]struct{}{})
+	if fallback.Name != "agent-2" || fallback.DisplayName != "agent-2" {
+		t.Fatalf("空名称应兜底为 ID: %+v", fallback)
 	}
 }
 

@@ -296,8 +296,8 @@ const migrateSize = ref<number | null>(null)
 const agentOptions = computed(() =>
   agentsStore.agents.map((a) => ({
     id: a.id,
-    name: a.name,
-    online: a.status === 'online'
+    name: agentDisplayName(a),
+    online: a.status === 'online' && a.disabled !== true
   }))
 )
 

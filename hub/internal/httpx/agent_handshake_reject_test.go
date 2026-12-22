@@ -333,9 +333,9 @@ func TestHandshakeKeepsCustomDisplayName(t *testing.T) {
 	if rec.DisplayName != name {
 		t.Errorf("用户改的显示名应保留，实际 %q", rec.DisplayName)
 	}
-	// 主机名也不应被 test-host 覆盖（原有记录优先）。
-	if rec.Name != "host-1" {
-		t.Errorf("已有主机名应保留，实际 %q", rec.Name)
+	// 改名后 Name 与 DisplayName 均保持为新名称，重连不得回写为 test-host 或旧主机名。
+	if rec.Name != name {
+		t.Errorf("重连后 Name 应保持为 %q，实际 %q", name, rec.Name)
 	}
 }
 

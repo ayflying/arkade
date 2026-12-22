@@ -65,19 +65,18 @@ func (s *agentSink) checkAgentAccess(ctx context.Context, agentID string) error 
 func (s *agentSink) upsertAgentHello(ctx context.Context, agentID string, info envelope.HelloPayload) error {
 	now := time.Now().UTC()
 
-	// 名称：优先沿用已有记录的 Name，其次用本次上报的主机名，最后兜底文案。
+	// 名称：优先沿用已有记录的有效名称，其次用本次上报的主机名，最后兜底文案。
 	//
 	// 为什么不能每次都直接用 info.Hostname 覆盖：
-	// 用户可能在界面把显示名改成了「生产-东京」，但主机名永远是那串随机字符。
-	// 每次重连都覆盖的话，用户改的名字会在下次重连时凭空消失。
-	// 注意这只保护 Name 列；DisplayName 是用户独占的可编辑字段，
-	// UpsertAgent 不碰它。
+	// 用户改名后 Name 与 DisplayName 会同步为新名称，重连不得再回写为主机名。
 	name := info.Hostname
 	if name == "" {
 		name = "未命名主机(" + info.Arch + ")"
 	}
-	if existing, gerr := s.db.GetAgent(ctx, agentID); gerr == nil && existing.Name != "" {
-		name = existing.Name
+	if existing, gerr := s.db.GetAgent(ctx, agentID); gerr == nil {
+		if existingName := existing.EffectiveName(); existingName != "" && existingName != existing.ID {
+			name = existingName
+		}
 	}
 
 	runtime := string(info.Runtime.Kind)
@@ -90,6 +89,7 @@ func (s *agentSink) upsertAgentHello(ctx context.Context, agentID string, info e
 	rec := store.AgentRecord{
 		ID:             agentID,
 		Name:           name,
+		DisplayName:    name,
 		Status:         "online",
 		Version:        info.AgentVersion,
 		Runtime:        runtime,

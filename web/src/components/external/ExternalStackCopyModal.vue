@@ -13,6 +13,7 @@
 import { computed, ref, watch } from 'vue'
 import { NAlert, NButton, NInput, NModal, NSelect } from 'naive-ui'
 import type { Agent } from '@/types/agent'
+import { agentDisplayName } from '@/utils/agentDisplay'
 
 interface Props {
   show: boolean
@@ -54,12 +55,15 @@ watch(
 const agentOptions = computed(() =>
   props.agents
     .filter((a) => a.id !== props.agentId)
-    .map((a) => ({
-      label: a.status === 'online' ? a.display_name || a.id : `${a.display_name || a.id}（离线）`,
-      value: a.id,
-      // 离线的目标不能选：复制要求目标在线，早挡比点了再报错好
-      disabled: a.status !== 'online'
-    }))
+    .map((a) => {
+      const name = agentDisplayName(a)
+      return {
+        label: a.status === 'online' ? name : `${name}（离线）`,
+        value: a.id,
+        // 离线的目标不能选：复制要求目标在线，早挡比点了再报错好
+        disabled: a.status !== 'online'
+      }
+    })
 )
 
 /** 当前选中的目标是否离线（用于提示） */

@@ -35,7 +35,7 @@ func (c *Controller) Permissions(ctx context.Context, req *api.PermissionsReq) (
 	out := &api.PermissionsRes{UserID: target.ID, Role: string(target.Role), Disabled: target.Disabled, Agents: make([]api.AgentPermission, 0, len(agents))}
 	for _, agent := range agents {
 		level := user.PermNone
-		view := api.AgentPermission{AgentID: agent.ID, AgentName: agent.Name, Sources: []api.PermissionSource{}}
+		view := api.AgentPermission{AgentID: agent.ID, AgentName: agent.EffectiveName(), Sources: []api.PermissionSource{}}
 		for _, grant := range grants {
 			if grant.AgentID != agent.ID {
 				continue
