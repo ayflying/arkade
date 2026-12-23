@@ -64,11 +64,11 @@ func TestOperationEachActionArgv(t *testing.T) {
 		{"restart 指定服务", OperationSpec{Action: ActionRestart, Services: []string{"web"}},
 			[][]string{{"restart", "web"}}},
 		{"pull", OperationSpec{Action: ActionPull}, [][]string{{"pull"}}},
-		// rebuild 的真实语义是两步：先 pull 再 up -d --force-recreate。
+		// rebuild 只负责按本地镜像强制重建容器，不主动拉取镜像：
+		// 必须只执行 up -d --force-recreate --remove-orphans --pull missing 一条命令。
 		// 绝不能写成 "rebuild"——那是一条**不存在**的命令，属于造假。
 		{"rebuild", OperationSpec{Action: ActionRebuild}, [][]string{
-			{"pull"},
-			{"up", "-d", "--force-recreate", "--remove-orphans"},
+			{"up", "-d", "--force-recreate", "--remove-orphans", "--pull", "missing"},
 		}},
 	}
 

@@ -341,14 +341,15 @@ func (p *PullManager) GetPull(taskID string, after int64) (PullSnapshot, error) 
 // 这里在任务开始时建一个"惰性"redactor：每来一条输出就用当前快照脱敏，
 // 而快照在每次 command 事件前刷新。
 // taskTimeoutFor 返回不同动作的整任务超时预算：
-// 含大镜像拉取的 pull / deploy / rebuild 放宽到 TimeoutPull（30 分钟），
+// 含大镜像拉取的 pull / deploy 放宽到 TimeoutPull（30 分钟），
+// rebuild 不主动拉取新镜像，与 up 一致使用 TimeoutLong（10 分钟）；
 // 测试通过修改 p.timeout 注入自定义短超时时保持原值不变。
 func (p *PullManager) taskTimeoutFor(action string) time.Duration {
 	if p.timeout > 0 && p.timeout != TimeoutLong {
 		return p.timeout
 	}
 	switch action {
-	case ActionPull, ActionDeploy, ActionRebuild:
+	case ActionPull, ActionDeploy:
 		return TimeoutPull
 	default:
 		if p.timeout > 0 {

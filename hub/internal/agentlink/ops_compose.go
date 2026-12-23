@@ -45,7 +45,7 @@ func (o *Ops) ComposePull(ctx context.Context, agentID string, req envelope.Comp
 	return o.callCompose(ctx, agentID, envelope.MethodComposePull, req)
 }
 
-// ComposeRebuild 强制重建（pull + up --force-recreate）。
+// ComposeRebuild 强制重建（up -d --force-recreate --pull missing，不主动拉取新镜像）。
 func (o *Ops) ComposeRebuild(ctx context.Context, agentID string, req envelope.ComposeOpPayload) (envelope.ComposeOpResult, *ConnError) {
 	return o.callCompose(ctx, agentID, envelope.MethodComposeRebuild, req)
 }

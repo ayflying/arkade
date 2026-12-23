@@ -103,6 +103,12 @@ function read(rel) {
     /不会自动重建/.test(types.STACK_OPERATION_META.pull.description),
     types.STACK_OPERATION_META.pull.description
   )
+  // 重建不是更新部署：说明必须写清使用本地镜像、不主动拉取新镜像
+  check(
+    '动作rebuild: 说明写明不主动拉取新镜像',
+    /不主动拉取新镜像/.test(types.STACK_OPERATION_META.rebuild.description),
+    types.STACK_OPERATION_META.rebuild.description
+  )
   // 删除必须说清默认保留卷
   check(
     '动作remove: 说明写明默认保留数据卷',

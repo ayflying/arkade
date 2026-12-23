@@ -8,12 +8,12 @@ import (
 
 func TestTaskTimeoutForAction(t *testing.T) {
 	pm := NewPullManager(nil, context.Background())
-	for _, action := range []string{ActionPull, ActionDeploy, ActionRebuild} {
+	for _, action := range []string{ActionPull, ActionDeploy} {
 		if got := pm.taskTimeoutFor(action); got != TimeoutPull {
 			t.Fatalf("动作 %s 应使用 TimeoutPull(%v)，实际 %v", action, TimeoutPull, got)
 		}
 	}
-	for _, action := range []string{ActionUp, ActionDown, ActionStop, ActionRestart, ActionBackup} {
+	for _, action := range []string{ActionUp, ActionRebuild, ActionDown, ActionStop, ActionRestart, ActionBackup} {
 		if got := pm.taskTimeoutFor(action); got != TimeoutLong {
 			t.Fatalf("动作 %s 应使用 TimeoutLong(%v)，实际 %v", action, TimeoutLong, got)
 		}

@@ -356,14 +356,13 @@ func (m *Manager) Pull(ctx context.Context, name string) (Result, error) {
 	})
 }
 
-// Rebuild 强制重建：pull + up -d --force-recreate。
+// Rebuild 强制重建容器：直接执行 up -d --force-recreate --remove-orphans --pull missing。
 //
-// 为什么要两步而不是直接 up：up 发现镜像没变就不会重建容器，
-// 用户点"重建"期望的是"用最新镜像重来一遍"。先 pull 才能拿到新镜像。
-//
-// pull 失败时**仍然继续 up**：可能是某个私有镜像仓库暂时不可达，
-// 但本地已有镜像，up 起来至少服务可用。把两次输出合并返回，
-// 让用户看到"拉取失败但用本地镜像启动了"，而不是一个笼统的失败。
+// 语义边界：
+//   - 「重建」只负责销毁并按当前本地镜像重新创建容器，不等于「更新部署」（deploy）或「更新镜像」（pull）；
+//   - 显式传 --pull missing：本地已有镜像时绝不联网拉取（即使 compose.yml 配了 pull_policy: always），
+//     仅在本地确实缺少镜像时才兜底拉取，避免直接报找不到镜像。
+//   - 需要拉取最新镜像并更新容器时，应使用「更新部署」（Deploy）或先执行「更新镜像」（Pull）。
 func (m *Manager) Rebuild(ctx context.Context, name string) (Result, error) {
 	n, err := cleanName(name)
 	if err != nil {
@@ -373,23 +372,7 @@ func (m *Manager) Rebuild(ctx context.Context, name string) (Result, error) {
 		if err := m.requireExists(n); err != nil {
 			return Result{}, err
 		}
-
-		pull := m.run(ctx, n, TimeoutPull, "pull")
-		up := m.run(ctx, n, TimeoutLong, "up", "-d", "--force-recreate", "--remove-orphans")
-
-		combined := Result{
-			Stdout: up.Stdout,
-			// 以 up 的退出码为准：pull 失败但 up 成功，结果就是成功的。
-			ExitCode: up.ExitCode,
-			TimedOut: pull.TimedOut || up.TimedOut,
-		}
-		parts := make([]string, 0, 2)
-		if pull.ExitCode != 0 {
-			parts = append(parts, "【拉取镜像未成功】\n"+pull.Output)
-		}
-		parts = append(parts, "【启动】\n"+up.Output)
-		combined.Output = truncate(strings.Join(parts, "\n\n"))
-		return combined, nil
+		return m.run(ctx, n, TimeoutLong, "up", "-d", "--force-recreate", "--remove-orphans", "--pull", "missing"), nil
 	})
 }
 

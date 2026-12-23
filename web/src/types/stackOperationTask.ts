@@ -494,7 +494,7 @@ export const STACK_OPERATION_META: Record<StackOperationAction, StackOperationMe
   rebuild: {
     label: '重建',
     dangerous: true,
-    description: '将销毁并重新创建该编排的所有容器。容器内未持久化的数据会丢失，数据卷不受影响。'
+    description: '将按当前本地镜像销毁并重新创建该编排的所有容器（不主动拉取新镜像）。容器内未持久化的数据会丢失，数据卷不受影响。'
   },
   backup: {
     label: '备份',

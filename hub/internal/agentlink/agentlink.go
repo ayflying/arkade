@@ -52,16 +52,16 @@ var (
 
 // slowMethodTimeouts 为耗时明显长于普通操作的方法单独放宽超时。
 //
-// 为什么必须区分：docker compose pull / up / rebuild 会联网拉镜像、下载层、
-// 重建容器，首次部署一个多层镜像很容易超过一分钟。统一用 15 秒会稳定误报超时。
+// 为什么必须区分：docker compose pull / up / rebuild 会下载缺失镜像或重建容器，
+// 耗时明显高于普通查询。统一用 15 秒会稳定误报超时。
 // 反过来把默认值整体调大同样有害——真正的卡死会拖上十分钟才报错。
 //
-// 数值取 Agent 侧命令超时（pull/up 给 10 分钟）再留一点余量，
+// 数值取 Agent 侧命令超时（up/rebuild 给 10 分钟，pull 给 30 分钟）再留一点余量，
 // 保证 Agent 先把明确的错误（比如 YAML 写错）报回来，而不是 Hub 先斩后奏。
 var slowMethodTimeouts = map[string]time.Duration{
 	envelope.MethodComposeUp:      11 * time.Minute,
 	envelope.MethodComposePull:    31 * time.Minute,
-	envelope.MethodComposeRebuild: 32 * time.Minute,
+	envelope.MethodComposeRebuild: 11 * time.Minute,
 	envelope.MethodComposeDown:    2 * time.Minute,
 	envelope.MethodComposeRemove:        2 * time.Minute,
 	envelope.MethodComposeBackup:             5 * time.Minute,
