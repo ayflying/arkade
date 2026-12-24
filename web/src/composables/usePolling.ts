@@ -24,6 +24,7 @@
 
 import { onScopeDispose, readonly, ref, watch } from 'vue'
 import type { Ref } from 'vue'
+import { runAsPoll } from '@/api/request'
 import { useUiSettingsStore } from '@/stores/uiSettings'
 
 /** 退避倍率上限：连续失败时最长等 baseInterval * MAX_BACKOFF_FACTOR */
@@ -190,7 +191,7 @@ export function usePolling(task: PollingTask, options: UsePollingOptions): UsePo
 
     running = true
     try {
-      await task()
+      await runAsPoll(baseInterval(), task)
       failureCount.value = 0
     } catch {
       // 任务自己没处理错误：记一次失败，下次按退避拉长间隔
@@ -213,7 +214,7 @@ export function usePolling(task: PollingTask, options: UsePollingOptions): UsePo
     if (disposed || running) return
     running = true
     try {
-      await task()
+      await runAsPoll(baseInterval(), task)
       failureCount.value = 0
     } catch {
       failureCount.value += 1

@@ -126,9 +126,45 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return parsed as T
 }
 
-/** GET 请求 */
-export function httpGet<T>(path: string, init: Pick<RequestInit, 'signal' | 'cache'> = {}): Promise<T> {
-  return request<T>(path, { ...init, method: 'GET' })
+/**
+ * GET 请求。
+ *
+ * `pollInterval` 供 polling 调用方标记定时刷新：Hub 访问日志据此跳过成功响应，
+ * 避免固定频率的轮询把本地 stdout 与 OTLP 遥测流刷屏；失败响应仍照常记录。
+ * 由 usePolling 统一注入，业务代码不必逐个传参。
+ */
+export function httpGet<T>(
+  path: string,
+  init: Pick<RequestInit, 'signal' | 'cache'> & { pollInterval?: number } = {}
+): Promise<T> {
+  const { pollInterval, ...rest } = init
+  const interval = pollInterval ?? currentPollInterval()
+  const pollHeaders = interval >= 200
+    ? { 'X-Poll-Interval': String(interval) }
+    : undefined
+  return request<T>(path, {
+    ...rest,
+    method: 'GET',
+    ...(pollHeaders ? { headers: pollHeaders } : {})
+  })
+}
+
+/** 当前由 usePolling 执行的一轮刷新间隔（毫秒）；非轮询上下文为 0。 */
+let activePollInterval = 0
+
+/** usePolling 在每轮任务开始前设置轮询标记，结束后清除。 */
+export function runAsPoll<T>(interval: number, task: () => T | Promise<T>): Promise<T> {
+  const previous = activePollInterval
+  activePollInterval = interval >= 200 ? interval : 0
+  return Promise.resolve()
+    .then(task)
+    .then((value) => value as T)
+    .finally(() => { activePollInterval = previous })
+}
+
+/** httpGet 自动读取当前轮询上下文，无需每个 API 函数单独传 pollInterval。 */
+export function currentPollInterval(): number {
+  return activePollInterval
 }
 
 /**

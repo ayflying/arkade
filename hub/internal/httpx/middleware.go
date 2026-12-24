@@ -9,6 +9,8 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"strconv"
+	"strings"
 	"time"
 
 	"arkade/hub/internal/auth"
@@ -29,6 +31,10 @@ const (
 //
 // 容器 healthcheck 每 10 秒打一次 /healthz，属于纯探活流量：
 // 不记访问日志，避免本地 stdout 与 OTLP 遥测流被固定心跳刷屏。
+//
+// 前端轮询（2~30 秒一次）与 WebSocket Agent 建连同样属于固定频率的运维噪音：
+// 成功响应不上报，避免 OTLP 遥测流被无意义日志灌满；非 2xx 响应仍照常记录，
+// 便于排查认证失败与服务端异常。
 func requestLogger(log *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -39,6 +45,11 @@ func requestLogger(log *slog.Logger) func(http.Handler) http.Handler {
 			start := time.Now()
 			sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
 			next.ServeHTTP(sw, r)
+			// 前端定时轮询统一带 X-Poll-Interval 头，成功响应一律静默，
+			// 避免按路径枚举遗漏或误伤同路径的人工操作。
+			if sw.status >= 200 && sw.status < 300 && (isRoutinePolling(r) || isPollHeader(r)) {
+				return
+			}
 			log.Info("请求",
 				"method", r.Method,
 				"path", r.URL.Path,
@@ -48,6 +59,36 @@ func requestLogger(log *slog.Logger) func(http.Handler) http.Handler {
 			)
 		})
 	}
+}
+
+// isPollHeader 识别前端 usePolling 统一附加的轮询标记头。
+func isPollHeader(r *http.Request) bool {
+	v := r.Header.Get("X-Poll-Interval")
+	if v == "" {
+		return false
+	}
+	n, err := strconv.Atoi(v)
+	return err == nil && n >= 200
+}
+
+// isRoutinePolling 兜底识别无法携带 X-Poll-Interval 的探活与长连接建连请求。
+// 前端轮询由 isPollHeader 精确识别，这里只保留协议层固定心跳路径。
+func isRoutinePolling(r *http.Request) bool {
+	if r.Method != http.MethodGet && r.Method != http.MethodPost {
+		return false
+	}
+	// 只取路径部分，忽略查询参数（如 ?after=N、?tail=200）。
+	path := r.URL.Path
+	switch path {
+	case "/api/health", "/api/healthz", "/health", "/healthz":
+		return true
+	case "/agent/connect":
+		return true
+	}
+	if strings.HasSuffix(path, "/healthz") || strings.HasSuffix(path, "/health") {
+		return true
+	}
+	return false
 }
 
 // Unwrap使ResponseController可穿过日志包装设置流式请求deadline。
