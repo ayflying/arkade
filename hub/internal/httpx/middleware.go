@@ -26,9 +26,16 @@ const (
 
 // requestLogger 记录每个请求的耗时与状态码。
 // 只记录 API 与连接请求，静态资源不记，避免日志刷屏。
+//
+// 容器 healthcheck 每 10 秒打一次 /healthz，属于纯探活流量：
+// 不记访问日志，避免本地 stdout 与 OTLP 遥测流被固定心跳刷屏。
 func requestLogger(log *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/healthz" {
+				next.ServeHTTP(w, r)
+				return
+			}
 			start := time.Now()
 			sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
 			next.ServeHTTP(sw, r)

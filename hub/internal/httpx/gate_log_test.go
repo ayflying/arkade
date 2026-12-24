@@ -13,7 +13,6 @@ package httpx
 
 import (
 	"bytes"
-	"context"
 	"io"
 	"log/slog"
 	"net/http"
@@ -87,5 +86,24 @@ func TestGateRejectionLogsStatus(t *testing.T) {
 	if !strings.Contains(line, "status=401") {
 		t.Fatalf("访问日志状态码错误（守卫提前写出时 writer 未接上 statusWriter）：%s", line)
 	}
-	_ = context.Background()
+}
+
+// TestHealthzDoesNotEmitAccessLog 验证容器探活不产生访问日志，
+// 避免每 10 秒一次的固定心跳污染本地日志与 OTLP 遥测。
+func TestHealthzDoesNotEmitAccessLog(t *testing.T) {
+	cap := &logCapture{}
+	log := slog.New(slog.NewTextHandler(cap, &slog.HandlerOptions{Level: slog.LevelInfo}))
+
+	e := newTestEnvWithLogger(t, log)
+	resp, err := http.Get(e.wsURL + "/healthz")
+	if err != nil {
+		t.Fatalf("健康检查请求失败: %v", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("健康检查应返回 200，实际 %d", resp.StatusCode)
+	}
+	if line := cap.find("/healthz"); line != "" {
+		t.Fatalf("/healthz 不应记录访问日志: %s", line)
+	}
 }
